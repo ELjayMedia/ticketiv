@@ -86,8 +86,9 @@ test.describe("seeded guest checkout → hosted payment handoff", () => {
     `Requires seeded UAT env: ${missing.join(", ")}.`,
   )
 
-  test("creates checkout state and initializes the payment provider", async ({ page }) => {
-    // Event page → picker → seat hold → checkout → provider initialization is
+  test("creates checkout state and initializes the payment provider", async ({ page }, testInfo) => {
+    const mobile = testInfo.project.name.startsWith("mobile-")
+    // Event page → selection → seat hold → checkout → provider initialization is
     // several server round trips against the seeded UAT project.
     test.setTimeout(180_000)
     expect(missing, "Seeded checkout environment must be complete.").toEqual([])
@@ -96,12 +97,15 @@ test.describe("seeded guest checkout → hosted payment handoff", () => {
     const buyerEmail = process.env.E2E_TEST_BUYER_EMAIL!
 
     const checkoutCta = page.getByRole("button", { name: /continue|get tickets/i }).last()
+    const picker = mobile
+      ? page.getByRole("region", { name: "Tickets", exact: true })
+      : page.getByRole("dialog", { name: "Tickets" })
     if (STRICT_E2E) {
       await expect
         .poll(
           async () => {
             await page.goto(`/events/${encodeURIComponent(eventSlug)}?uat_refresh=${Date.now()}`)
-            return checkoutCta.count()
+            return mobile ? picker.count() : checkoutCta.count()
           },
           {
             timeout: 80_000,
@@ -114,18 +118,24 @@ test.describe("seeded guest checkout → hosted payment handoff", () => {
       await page.goto(`/events/${encodeURIComponent(eventSlug)}`)
     }
     await expect(page.locator("h1").first()).toHaveText(/\S/)
-    await expect(checkoutCta).toBeEnabled()
-    await checkoutCta.click()
+    if (mobile) {
+      // Scroll the section rather than requiring the sticky jump button to
+      // remain visible after the region is already in view.
+      await picker.scrollIntoViewIfNeeded()
+      await expect(page.getByRole("dialog", { name: "Tickets" })).toHaveCount(0)
+    } else {
+      await expect(checkoutCta).toBeEnabled()
+      await checkoutCta.click()
+    }
 
-    // Since the multi-type ticket picker (cacbb36), the event CTA opens a
-    // "Tickets" dialog: choose one ticket of the first type on sale, then
-    // "Check out", which creates the seat hold and opens checkout.
-    const picker = page.getByRole("dialog", { name: "Tickets" })
+    // Both presentations submit the same serialized cart and create the hold.
     await expect(picker).toBeVisible()
-    const addTicket = picker.getByRole("button", { name: "Increase" }).and(page.locator(":enabled")).first()
-    await expect(addTicket).toBeVisible()
-    await addTicket.click()
-    const pickerCheckout = picker.getByRole("button", { name: /check out/i })
+    const quantityButtons = picker.getByRole("button", { name: "Increase" })
+    await expect(quantityButtons.first()).toBeVisible()
+    const pickerCheckout = picker.getByRole("button", { name: "Check out", exact: true })
+    if (!await pickerCheckout.isVisible()) {
+      await quantityButtons.and(page.locator(":enabled")).first().click()
+    }
     await expect(pickerCheckout).toBeEnabled()
     await pickerCheckout.click()
     await page.waitForURL(/\/events\/[^/]+\/checkout/)

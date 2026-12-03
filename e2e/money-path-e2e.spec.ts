@@ -67,7 +67,7 @@ test.describe("seeded guest checkout → payment handoff", () => {
     `Requires seeded staging env: ${missing.join(", ")}.`,
   )
 
-  test("checkout page is reachable from event detail", async ({ page }) => {
+  test("checkout page is reachable from event detail", async ({ page }, testInfo) => {
     expect(missing, "Seeded checkout environment must be complete.").toEqual([])
 
     const eventSlug = process.env.E2E_TEST_EVENT_SLUG!
@@ -75,13 +75,29 @@ test.describe("seeded guest checkout → payment handoff", () => {
     await page.goto(`/events/${encodeURIComponent(eventSlug)}`)
     await expect(page.locator("h1").first()).toHaveText(/\S/)
 
-    const checkoutCta = page.getByRole("button", { name: /continue|get tickets/i }).last()
-    await expect(checkoutCta).toBeEnabled()
-    await checkoutCta.click()
+    const mobile = testInfo.project.name.startsWith("mobile-")
+    const picker = mobile
+      ? page.getByRole("region", { name: "Tickets", exact: true })
+      : page.getByRole("dialog", { name: "Tickets" })
 
-    // Checkout page should load - either shows checkout form or "Checkout paused"
-    // Both confirm the money path is reachable. Without a seat hold, the page
-    // may redirect to browse or show paused state - both are valid outcomes.
-    await expect(page).toHaveURL(/\/events\/[^/]+\/checkout|\/browse/, { timeout: 10_000 })
+    if (mobile) {
+      await picker.scrollIntoViewIfNeeded()
+    } else {
+      await page.getByRole("button", { name: /continue|get tickets/i }).last().click()
+    }
+
+    await expect(picker).toBeVisible()
+    await expect(picker.getByRole("button", { name: "Increase" }).first()).toBeVisible()
+    const checkout = picker.getByRole("button", { name: "Check out", exact: true })
+    // Desktop already defaults a lone ticket type to one; never add a second
+    // ticket if it is already selected, since the event can have a limit of 1.
+    if (!await checkout.isVisible()) {
+      await picker.getByRole("button", { name: "Increase" }).and(page.locator(":enabled")).first().click()
+    }
+    await checkout.click()
+
+    await expect(page).toHaveURL(/\/events\/[^/]+\/checkout/, { timeout: 25_000 })
+    expect(new URL(page.url()).searchParams.get("hold")).toBeTruthy()
+
   })
 })
