@@ -48,6 +48,15 @@ export function serializeCart(lines: ReadonlyArray<CartLine>): string {
     .join(",");
 }
 
+/** Return to ticket selection without carrying an expired hold into checkout. */
+export function ticketSelectionHref(eventSlug: string, cart: ReadonlyArray<CartLine>, holdExpired = false): string {
+  const params = new URLSearchParams({ tickets: "1" });
+  const items = serializeCart(cart);
+  if (items) params.set("items", items);
+  if (holdExpired) params.set("hold_expired", "1");
+  return `/events/${encodeURIComponent(eventSlug)}?${params.toString()}`;
+}
+
 export function cartQuantity(lines: ReadonlyArray<CartLine>): number {
   return lines.reduce((sum, l) => sum + l.quantity, 0);
 }

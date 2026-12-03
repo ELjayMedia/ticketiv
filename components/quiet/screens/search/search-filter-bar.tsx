@@ -9,6 +9,7 @@
 import * as React from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { Icon } from "@/components/quiet/ui/icon"
+import { searchDateBound, searchDateInputValue } from "@/lib/search-date-range"
 
 export interface SelectedFilters {
   category: string | null
@@ -39,12 +40,39 @@ function titleCase(value: string): string {
 export function SearchFilterBar({ categories, cities, selected }: SearchFilterBarProps) {
   const router = useRouter()
   const sp = useSearchParams()
+  const from = searchDateInputValue(sp?.get("startsAfter"))
+  const until = searchDateInputValue(sp?.get("startsBefore"))
+  const [rangeError, setRangeError] = React.useState(false)
+
+  function applyDateRange(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const data = new FormData(event.currentTarget)
+    const startDate = String(data.get("from") ?? "")
+    const endDate = String(data.get("until") ?? "")
+    const start = searchDateBound(startDate)
+    const end = searchDateBound(endDate, true)
+    if ((startDate && !start) || (endDate && !end) || (start && end && start > end)) {
+      setRangeError(true)
+      return
+    }
+    setRangeError(false)
+    const params = new URLSearchParams(sp?.toString() ?? "")
+    for (const key of ["when", "startsAfter", "startsBefore", "offset"]) params.delete(key)
+    if (start) params.set("startsAfter", start)
+    if (end) params.set("startsBefore", end)
+    if (!start && !end) params.set("filters", "1")
+    router.replace(`/search?${params.toString()}`)
+  }
 
   const replaceParam = React.useCallback(
     (key: string, value: string | null) => {
       const params = new URLSearchParams(sp?.toString() ?? "")
       if (value && value.length > 0) params.set(key, value)
       else params.delete(key)
+      if (key === "when") {
+        params.delete("startsAfter")
+        params.delete("startsBefore")
+      }
       // Pagination should reset whenever filters change.
       params.delete("offset")
       router.replace(`/search?${params.toString()}`)
@@ -64,6 +92,7 @@ export function SearchFilterBar({ categories, cities, selected }: SearchFilterBa
     const params = new URLSearchParams(sp?.toString() ?? "")
     if (selected.past) {
       params.delete("past")
+      if (params.get("when") === "past") params.delete("when")
     } else {
       params.set("past", "1")
       params.delete("when")
@@ -157,6 +186,21 @@ export function SearchFilterBar({ categories, cities, selected }: SearchFilterBa
           <Icon name="heart" size={11} /> Free only
         </button>
       </div>
+      <details className="mt-2" open={from || until ? true : undefined}>
+        <summary className="w-fit cursor-pointer py-1 text-xs font-semibold text-accent">Custom date range</summary>
+        <form key={`${from}:${until}`} onSubmit={applyDateRange} className="mt-1 flex flex-wrap items-end gap-2">
+          <label className="flex flex-col gap-1 text-xs font-semibold">
+            From
+            <input name="from" type="date" defaultValue={from} className="rounded-md border border-line-2 bg-surface p-2" />
+          </label>
+          <label className="flex flex-col gap-1 text-xs font-semibold">
+            Until
+            <input name="until" type="date" defaultValue={until} className="rounded-md border border-line-2 bg-surface p-2" />
+          </label>
+          <button type="submit" className="rounded-md bg-accent px-3 py-2 text-xs font-semibold text-white">Apply dates</button>
+        </form>
+        {rangeError && <p role="alert" className="mt-1 text-xs text-danger">Choose a valid end date on or after the start date.</p>}
+      </details>
     </div>
   )
 }

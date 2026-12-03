@@ -150,3 +150,43 @@ describe("desktop checkout payment-method picker", () => {
     ).not.toContain("Payment method")
   })
 })
+
+describe("mobile checkout only asks for a choice when there is one", () => {
+  const card = { id: "paystack", label: "Card", sub: "Visa or Mastercard", type: "card" as const }
+  const momo = { id: "momo", label: "MTN MoMo", sub: "Mobile money", type: "mobile_money" as const }
+
+  function renderMobile(methods: ReadonlyArray<typeof card | typeof momo>, priceMinor = 15000) {
+    return renderToString(React.createElement(MobileCheckout, {
+      eventId: "gathering-of-worshipers-test",
+      eventUuid: "00000000-0000-4000-8000-000000000401",
+      eventTitle: "Gathering of Worshipers",
+      eventPhoto: "/images/dj-set.jpg",
+      eventWhenLabel: "Sat 7 Feb · 16:00",
+      eventVenue: "Somhlolo National Stadium",
+      lines: [{ ...lines[0], currency: "SZL", priceMinor }],
+      holdSeconds: 518,
+      editTicketsHref,
+      defaultBuyerEmail: "buyer@example.com",
+      paymentMethods: methods,
+    }))
+  }
+
+  it("shows the only eligible method without a choice control", () => {
+    const html = renderMobile([card])
+    expect(html).toContain("Visa or Mastercard")
+    expect(html).not.toContain('name="payment"')
+  })
+
+  it("retains real method selection when more than one is eligible", () => {
+    const html = renderMobile([card, momo])
+    expect(html).toContain("MTN MoMo")
+    expect(html.match(/name="payment"/g)).toHaveLength(2)
+  })
+
+  it("does not ask for a payment method when the total is zero", () => {
+    const html = renderMobile([card, momo], 0)
+    expect(html).toContain("Get tickets")
+    expect(html).toContain("By booking you agree")
+    expect(html).not.toContain("MTN MoMo")
+  })
+})

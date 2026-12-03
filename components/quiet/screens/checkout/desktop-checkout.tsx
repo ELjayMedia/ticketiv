@@ -230,7 +230,7 @@ export function DesktopCheckout({
               <Button
                 variant="default"
                 className="flex-1"
-                onClick={() => router.push(`/events/${eventId}`)}
+                onClick={() => router.push(editTicketsHref)}
               >
                 Back
               </Button>

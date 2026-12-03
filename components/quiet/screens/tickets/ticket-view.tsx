@@ -706,6 +706,12 @@ export function TicketView({ ticket: singleTicket, tickets, initialTicketId }: T
             <SheetRow icon="fileText" onClick={handlePrint} hint="Cut-out ticket strip with the QR">
               Print ticket
             </SheetRow>
+            <SheetRow icon="receipt" href="/orders" hint="Receipts and payment or refund status">
+              My orders
+            </SheetRow>
+            <SheetRow icon="spark" href="/support" hint="Get help with tickets, payments or entry">
+              Ticket support
+            </SheetRow>
           </div>
 
           {refund && (
