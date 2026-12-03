@@ -7,7 +7,7 @@ import * as React from "react";
 import Link from "next/link";
 import { ArtistLink } from "./event-sections";
 import { useRouter } from "next/navigation";
-import { useTicketPicker } from "@/components/quiet/screens/event-detail/ticket-picker";
+import { InlineTicketPicker, useTicketPicker } from "@/components/quiet/screens/event-detail/ticket-picker";
 import { toggleFavourite } from "@/app/(consumer)/favourites/actions";
 import { Icon } from "@/components/quiet/ui/icon";
 import { Chip } from "@/components/quiet/ui/chip";
@@ -18,7 +18,6 @@ import {
   formatPrice,
   formatGoingCount,
   formatLineupLabel,
-  formatScarcityLabel,
 } from "@/lib/format";
 import type { Currency } from "@/lib/format";
 import { ExpandableText } from "./expandable-text";
@@ -66,7 +65,8 @@ export function MobileEvent({ event }: MobileEventProps) {
   const [saved, setSaved] = React.useState(false);
   const [savingFav, setSavingFav] = React.useState(false);
   const ticketTypes = event?.ticketTypes ?? [];
-  const picker = useTicketPicker();
+  const { jumpToInline } = useTicketPicker();
+  const [ticketsVisible, setTicketsVisible] = React.useState(false);
   const follows = useFollows({
     orgId: event?.organizer.id ?? null,
     artistIds: (event?.lineup ?? []).flatMap((a) => (a.id ? [a.id] : [])),
@@ -87,6 +87,9 @@ export function MobileEvent({ event }: MobileEventProps) {
     );
   }
 
+  const archiveClosed = event.lifecycle === "ended" || event.lifecycle === "cancelled";
+  const showInlineTickets = !archiveClosed && (ticketTypes.length > 0 || event.fromPriceMinor != null);
+
   function handleShare() {
     const url = typeof window !== "undefined" ? window.location.href : "";
     if (navigator.share) {
@@ -106,7 +109,7 @@ export function MobileEvent({ event }: MobileEventProps) {
   }
 
   return (
-    <div className="flex h-full flex-col bg-bg">
+    <div className="relative flex h-full flex-col bg-bg">
       <div className="flex-1 overflow-y-auto no-scrollbar">
         <div className="relative">
           <Photo src={event.posterUrl} height={360} overlay="dim">
@@ -205,6 +208,28 @@ export function MobileEvent({ event }: MobileEventProps) {
 
         <TrustSignalsRow event={event} />
 
+        {showInlineTickets && (
+          <InlineTicketPicker onVisibleChange={setTicketsVisible}>
+            <SoldOutResaleNotice ticketTypes={ticketTypes} lifecycle={event.lifecycle} className="mb-3" />
+          </InlineTicketPicker>
+        )}
+
+        {archiveClosed && ticketTypes.length > 0 && (
+          <section className="px-5 pt-5">
+            <h2 className="mb-3 text-h3">Tickets</h2>
+            <ul className="flex flex-col gap-2">
+              {ticketTypes.map((ticket) => (
+                <li key={ticket.id} className="flex items-center justify-between rounded-[var(--radius-md)] border border-line p-3">
+                  <span className="text-[14px] font-semibold">{ticket.name}</span>
+                  <span className="font-mono text-[11px] text-ink-3">
+                    {formatPrice(ticket.priceMinor, event.currency ?? "SZL")} · Sales closed
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
         {event.description && (
           <section className="px-5 pt-5">
             <h2 className="mb-2.5 text-h3">About</h2>
@@ -260,44 +285,6 @@ export function MobileEvent({ event }: MobileEventProps) {
           </section>
         )}
 
-        {ticketTypes.length > 0 && (
-          <section className="px-5 pt-5">
-            <h2 className="mb-3 text-h3">Tickets</h2>
-            <SoldOutResaleNotice ticketTypes={ticketTypes} lifecycle={event.lifecycle} className="mb-3" />
-            <ul className="flex flex-col gap-2">
-              {ticketTypes.map((t) => {
-                const archiveClosed = event.lifecycle === "ended" || event.lifecycle === "cancelled";
-                const soldOut = t.remaining === 0;
-                const scarcity = soldOut || archiveClosed ? null : formatScarcityLabel(t.remaining);
-                return (
-                  <li key={t.id}>
-                    <button
-                      type="button"
-                      disabled={soldOut || archiveClosed}
-                      onClick={() => picker.open(t.id)}
-                      className={
-                        "flex w-full items-center gap-3 rounded-[var(--radius-md)] border p-3 text-left transition-colors " +
-                        (soldOut || archiveClosed
-                          ? "cursor-not-allowed border-line bg-surface opacity-50"
-                          : "border-line hover:border-line-2")
-                      }
-                    >
-                      <div className="flex min-w-0 flex-1 flex-col">
-                        <span className="text-[14px] font-semibold">{t.name}</span>
-                        {scarcity && <span className="mt-0.5 font-mono text-[10px] font-semibold uppercase text-accent">{scarcity}</span>}
-                        {archiveClosed && <span className="mt-0.5 font-mono text-[10px] font-semibold uppercase text-ink-3">Sales closed</span>}
-                        {!archiveClosed && soldOut && <span className="mt-0.5 font-mono text-[10px] font-semibold uppercase text-ink-3">Sold out</span>}
-                      </div>
-                      <span className={"font-mono text-[14px] font-semibold " + (soldOut ? "line-through" : "")}>{formatPrice(t.priceMinor, event.currency ?? "SZL")}</span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-        )}
-
-
         {event.goingFriends.count > 0 && (
           <section className="px-5 pb-6 pt-3">
             <Card className="flex items-center gap-3 p-3.5">
@@ -351,18 +338,18 @@ export function MobileEvent({ event }: MobileEventProps) {
           </div>
           <Link href={`/waitlist?eventId=${encodeURIComponent(event.id)}`} className="flex items-center justify-center gap-2 rounded-[var(--radius-md)] bg-accent px-4 py-3.5 text-[14px] font-semibold text-white hover:opacity-90">Notify me <Icon name="arrowR" size={16} /></Link>
         </div>
-      ) : (
-        <div className="sticky bottom-0 flex items-center gap-3 border-t border-line bg-surface px-5 py-3.5 pb-7">
-          <div className="flex flex-col"><span className="text-label">From</span><span className="font-mono text-[20px] font-semibold leading-none">{formatPrice(event.fromPriceMinor, event.currency ?? "SZL")}</span></div>
+      ) : !ticketsVisible ? (
+        <div className="absolute inset-x-0 bottom-0 flex items-center gap-3 border-t border-line bg-surface px-5 py-3.5 pb-7">
           <button
             type="button"
-            onClick={() => picker.open()}
+            onClick={jumpToInline}
+            aria-controls="event-tickets"
             className="flex flex-1 items-center justify-center gap-2 rounded-[var(--radius-md)] bg-accent px-4 py-3.5 text-[14px] font-semibold text-white hover:opacity-90"
           >
             Get tickets <Icon name="arrowR" size={16} />
           </button>
         </div>
-      )}
+      ) : null}
     </div>
   );
 }

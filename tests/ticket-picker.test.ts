@@ -28,6 +28,7 @@ const actions = vi.hoisted(() => ({
 vi.mock("@/app/(focused)/events/[id]/actions", () => actions)
 
 import {
+  InlineTicketPicker,
   TicketPickerProvider,
   useTicketPicker,
 } from "@/components/quiet/screens/event-detail/ticket-picker"
@@ -37,15 +38,15 @@ const Provider = TicketPickerProvider as React.ComponentType<
   Omit<React.ComponentProps<typeof TicketPickerProvider>, "children"> & { children?: React.ReactNode }
 >
 
-function OpenButton({ typeId }: { typeId?: string }) {
+function OpenButton({ typeId, inline }: { typeId?: string; inline?: boolean }) {
   const picker = useTicketPicker()
-  return React.createElement("button", { id: "open", onClick: () => picker.open(typeId) }, "Get tickets")
+  return React.createElement("button", { id: "open", onClick: () => inline ? picker.jumpToInline() : picker.open(typeId) }, "Get tickets")
 }
 
 let root: Root
 let container: HTMLDivElement
 
-async function mount(typeId?: string) {
+async function mount(typeId?: string, inline = false) {
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
@@ -59,7 +60,8 @@ async function mount(typeId?: string) {
           eventTitle: "Launch Night",
           eventWhenLabel: "Sat 7 Feb · 16:00",
         },
-        React.createElement(OpenButton, { typeId }),
+        React.createElement(OpenButton, { typeId, inline }),
+        inline ? React.createElement(InlineTicketPicker, { onVisibleChange: vi.fn() }) : null,
       ),
     )
   })
@@ -83,6 +85,9 @@ function increase(name: string) {
 beforeEach(() => {
   nav.search = ""
   nav.replace.mockReset()
+  actions.loadTicketPickerAction.mockReset()
+  actions.createSeatHoldAction.mockReset()
+  actions.createSeatHoldAction.mockResolvedValue(undefined)
   actions.loadTicketPickerAction.mockResolvedValue({
     ticketTypes: [
       { id: GA, name: "General", priceMinor: 10000, currency: "SZL", remaining: 100, perUserLimit: null, perOrderLimit: 2, salesStatus: "on_sale" },
@@ -138,5 +143,73 @@ describe("TicketPicker", () => {
     expect(dialog()?.textContent).toContain("couldn't reserve your tickets")
     expect(cartValue()).toBe(`${GA}:2`) // clamped to the live per-order limit
     expect(nav.replace).toHaveBeenCalledWith("/events/launch-night", { scroll: false })
+  })
+})
+
+
+describe("inline mobile tickets", () => {
+  const originalScroll = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollIntoView")
+  const scrollToTickets = vi.fn()
+
+  beforeEach(() => {
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: scrollToTickets })
+    // jsdom does not lay out elements. Emulate a visible mobile section and
+    // leave the default result on other elements.
+    const original = HTMLElement.prototype.getClientRects
+    vi.spyOn(HTMLElement.prototype, "getClientRects").mockImplementation(function (this: HTMLElement) {
+      return this.id === "event-tickets" ? [{ width: 360, height: 150 }] as unknown as DOMRectList : original.call(this)
+    })
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    scrollToTickets.mockClear()
+    if (originalScroll) Object.defineProperty(HTMLElement.prototype, "scrollIntoView", originalScroll)
+    else Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView")
+  })
+
+  async function jump() {
+    await act(async () => (document.getElementById("open") as HTMLButtonElement).click())
+  }
+
+  it("focuses the in-page section, preserves selections on a second jump and submits the same seat-hold cart", async () => {
+    await mount(undefined, true)
+    expect(actions.loadTicketPickerAction).not.toHaveBeenCalled()
+    await jump()
+    expect(dialog()).toBeNull()
+    expect(document.activeElement?.textContent).toBe("Tickets")
+    expect(scrollToTickets).toHaveBeenCalledTimes(1)
+    expect(cartValue()).toBe("")
+    increase("General")
+    increase("VIP")
+    await jump()
+    expect(cartValue()).toBe(`${GA}:1,${VIP}:1`)
+    expect(actions.loadTicketPickerAction).toHaveBeenCalledTimes(1)
+    expect(container.querySelector('form [aria-live="polite"]')?.textContent).toMatch(/Total · 2 tickets.*400/)
+    await act(async () => {
+      ;(container.querySelector('button[type="submit"]') as HTMLButtonElement).click()
+    })
+    const formData = actions.createSeatHoldAction.mock.calls[0][0] as FormData
+    expect(formData.get("eventSlug")).toBe("launch-night")
+    expect(formData.get("items")).toBe(`${GA}:1,${VIP}:1`)
+  })
+
+  it("restores the mobile edit link and failed hold notice inline, clamped to live limits", async () => {
+    nav.search = `tickets=1&items=${encodeURIComponent(`${GA}:5`)}&hold_failed=1`
+    await mount(undefined, true)
+    expect(dialog()).toBeNull()
+    expect(cartValue()).toBe(`${GA}:2`)
+    expect(container.querySelector("#event-tickets [role=alert]")?.textContent).toContain("couldn't reserve your tickets")
+    expect(nav.replace).toHaveBeenCalledWith("/events/launch-night", { scroll: false })
+  })
+
+  it("does not offer checkout on a sold-out event and offers the waitlist instead", async () => {
+    actions.loadTicketPickerAction.mockResolvedValueOnce({
+      ticketTypes: [{ id: GA, name: "General", priceMinor: 10000, currency: "SZL", remaining: 0, perUserLimit: null, perOrderLimit: null, salesStatus: "on_sale" }],
+    })
+    await mount(undefined, true)
+    await jump()
+    expect(container.querySelector('button[type="submit"]')).toBeNull()
+    expect(container.querySelector('a[href^="/waitlist"]')?.textContent).toContain("Join waitlist")
   })
 })
