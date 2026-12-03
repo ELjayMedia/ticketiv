@@ -4,6 +4,7 @@ import { Card } from "@/components/quiet/ui/card";
 import { Photo } from "@/components/quiet/ui/primitives";
 import { formatPrice } from "@/lib/format";
 import { ShareEventCard } from "./share-event-card";
+import { CheckPaymentStatusButton } from "./realtime-order-status";
 import type { Currency } from "@/lib/format";
 
 /* ──────────────────────────────────────────────────────────────
@@ -56,7 +57,7 @@ const STATE_TONE: Record<ConfirmationState, string> = {
 };
 
 export function OrderConfirmation({ order }: OrderConfirmationProps) {
-  const showTickets = order.state === "paid";
+  const showTickets = order.state === "paid" && Boolean(order.firstTicketId);
   return (
     <div className="flex h-full flex-col bg-bg">
       <div className="mx-auto flex w-full max-w-[480px] flex-1 flex-col">
@@ -91,9 +92,9 @@ export function OrderConfirmation({ order }: OrderConfirmationProps) {
                 ? `${order.quantity} TICKET${order.quantity === 1 ? "" : "S"} · ORDER #${order.orderNumber}`
                 : `ORDER #${order.orderNumber}`}
             </p>
-            {order.state !== "paid" && (
+            {!showTickets && (
               <p className="mx-auto mt-3 max-w-[360px] text-[13px] text-ink-2">
-                {order.statusNote}
+                {order.state === "paid" ? "Payment confirmed. Your ticket isn’t ready to open yet." : order.statusNote}
               </p>
             )}
           </section>
@@ -147,9 +148,14 @@ export function OrderConfirmation({ order }: OrderConfirmationProps) {
             </Card>
           </section>
 
-          {/* Next step — only when tickets are issued. View ticket and Event
-              guide are already the main buttons below, so the only extra step
-              is sharing, which works for guests (no sign-in). */}
+          {showTickets && (
+            <section className="px-5 pb-3">
+              <Link href={order.eventId ? `/tickets/event/${order.eventId}` : "/tickets"} className="text-sm font-semibold text-accent underline">
+                Event guide
+              </Link>
+            </section>
+          )}
+
           {showTickets && order.eventSlug && (
             <section className="px-5 pb-4">
               <div className="text-label mb-2">Next</div>
@@ -187,21 +193,13 @@ export function OrderConfirmation({ order }: OrderConfirmationProps) {
 
         {/* Sticky bottom actions — adapt per state */}
         <div className="sticky bottom-0 flex items-center gap-2 border-t border-line bg-surface px-5 py-3.5 pb-7">
-          {order.state === "paid" ? (
-            <>
-              <Link
-                href={order.eventId ? `/tickets/event/${order.eventId}` : "/tickets"}
-                className="flex flex-1 items-center justify-center rounded-[var(--radius-md)] border border-line-2 bg-surface px-4 py-3.5 text-[14px] font-semibold hover:bg-bg"
-              >
-                Event guide
-              </Link>
-              <Link
-                href={`/tickets/${order.firstTicketId}`}
-                className="flex flex-1 items-center justify-center gap-2 rounded-[var(--radius-md)] bg-accent px-4 py-3.5 text-[14px] font-semibold text-white hover:opacity-90"
-              >
-                View ticket <Icon name="arrowR" size={16} />
-              </Link>
-            </>
+          {showTickets ? (
+            <Link
+              href={`/tickets/${order.firstTicketId}`}
+              className="flex flex-1 items-center justify-center gap-2 rounded-[var(--radius-md)] bg-accent px-4 py-3.5 text-[14px] font-semibold text-white hover:opacity-90"
+            >
+              {order.quantity > 1 ? "View my tickets" : "View my ticket"} <Icon name="arrowR" size={16} />
+            </Link>
           ) : order.state === "failed" ? (
             <>
               <Link
@@ -212,14 +210,14 @@ export function OrderConfirmation({ order }: OrderConfirmationProps) {
               </Link>
               {order.eventSlug && (
                 <Link
-                  href={`/events/${order.eventSlug}/checkout`}
+                  href={`/events/${encodeURIComponent(order.eventSlug)}?tickets=1`}
                   className="flex flex-1 items-center justify-center gap-2 rounded-[var(--radius-md)] bg-accent px-4 py-3.5 text-[14px] font-semibold text-white hover:opacity-90"
                 >
                   Try again <Icon name="arrowR" size={16} />
                 </Link>
               )}
             </>
-          ) : order.state === "refunded" ? (
+          ) : order.state === "refunded" || order.state === "paid" ? (
             <Link
               href="/tickets"
               className="flex flex-1 items-center justify-center rounded-[var(--radius-md)] border border-line-2 bg-surface px-4 py-3.5 text-[14px] font-semibold hover:bg-bg"
@@ -234,9 +232,9 @@ export function OrderConfirmation({ order }: OrderConfirmationProps) {
               >
                 My tickets
               </Link>
-              <span className="flex flex-1 items-center justify-center gap-2 rounded-[var(--radius-md)] bg-warning/10 px-4 py-3.5 text-[14px] font-semibold text-warning">
-                <Icon name="clock" size={16} /> Confirming…
-              </span>
+              <div className="flex-[2]">
+                <CheckPaymentStatusButton />
+              </div>
             </>
           )}
         </div>

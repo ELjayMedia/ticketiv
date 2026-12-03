@@ -75,6 +75,13 @@ export function SearchResults({
     router.replace(`/search?${params.toString()}`)
   }
 
+  const clearFilters = () => {
+    const params = new URLSearchParams()
+    if (query) params.set("q", query)
+    params.set("filters", "1")
+    router.replace(`/search?${params.toString()}`)
+  }
+
   return (
     <div className="bg-bg pb-24">
       <div className="h-[max(env(safe-area-inset-top),0.25rem)]" />
@@ -101,7 +108,7 @@ export function SearchResults({
             onChange={(e) => setDraft(e.target.value)}
             placeholder="Search events, artists, venues"
             className="flex-1 bg-transparent text-sm font-medium outline-none placeholder:text-ink-3"
-            autoFocus
+            autoFocus={!filters.length && !sp?.has("when") && !sp?.has("filters")}
           />
           {draft && (
             <button
@@ -138,6 +145,13 @@ export function SearchResults({
               {f.label} <Icon name="close" size={10} />
             </button>
           ))}
+          <button
+            type="button"
+            onClick={clearFilters}
+            className="shrink-0 px-2 text-xs font-semibold text-ink-2 underline"
+          >
+            Clear filters
+          </button>
         </div>
       )}
 

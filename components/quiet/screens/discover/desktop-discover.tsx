@@ -1,6 +1,5 @@
 "use client";
 
-import { Suspense } from "react";
 import Link from "next/link";
 import { Icon } from "@/components/quiet/ui/icon";
 import { Chip } from "@/components/quiet/ui/chip";
@@ -68,26 +67,14 @@ export function DesktopDiscover({
       <FeaturedHero events={slides} />
 
       {/* Page header */}
-      <div className="flex items-end justify-between pb-4">
-        <div>
-          <div className="text-label">Discover</div>
-          <h1 className="mt-1 text-[32px] font-semibold leading-none tracking-[-0.025em]">What&apos;s on</h1>
-        </div>
-        <div className="flex items-center gap-2">
-          <Link
-            href="/search"
-            className="inline-flex items-center gap-1.5 rounded-[var(--radius)] border border-line-2 bg-surface px-3 py-1.5 text-[13px] font-medium hover:bg-bg"
-          >
-            <Icon name="filter" size={14} /> Filters
-          </Link>
-        </div>
+      <div className="pb-4">
+        <div className="text-label">Discover</div>
+        <h1 className="mt-1 text-[32px] font-semibold leading-none tracking-[-0.025em]">What&apos;s on</h1>
       </div>
 
       {/* Quick-filter chips */}
       <div className="mb-6">
-        <Suspense>
-          <DiscoverFilterChips />
-        </Suspense>
+        <DiscoverFilterChips />
       </div>
 
       <FollowingEventsRow variant="desktop" />
