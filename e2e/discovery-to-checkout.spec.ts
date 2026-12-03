@@ -86,7 +86,7 @@ test.describe("seeded guest checkout → hosted payment handoff", () => {
     `Requires seeded UAT env: ${missing.join(", ")}.`,
   )
 
-  test("creates checkout state and initializes the payment provider", async ({ page }, testInfo) => {
+  test("opens Paystack hosted checkout for a paid ticket", async ({ page }, testInfo) => {
     const mobile = testInfo.project.name.startsWith("mobile-")
     // Event page → selection → seat hold → checkout → provider initialization is
     // several server round trips against the seeded UAT project.
@@ -165,24 +165,28 @@ test.describe("seeded guest checkout → hosted payment handoff", () => {
     await expect(paymentCta).toBeEnabled({ timeout: 10_000 })
     await paymentCta.click()
 
-    // startCheckoutAction either redirects (provider checkout or free-order
-    // confirmation) or shows its error in an alert. Report that error instead
-    // of a bare URL timeout, so a CI failure names the server-side cause.
-    const handoff = /checkout\.paystack\.com|\/orders\/[^/]+\/confirmation/
+    // This fixture is paid. A Ticketiv confirmation is not evidence that
+    // Paystack initialized; require the actual HTTPS hosted checkout.
     let outcome = "waiting"
     await expect
       .poll(
         async () => {
-          if (handoff.test(page.url())) return (outcome = "redirected")
+          const current = new URL(page.url())
+          if (current.origin === "https://checkout.paystack.com") {
+            return (outcome = "Paystack hosted checkout")
+          }
+          if (/^\/orders\/[^/]+\/confirmation\/?$/.test(current.pathname)) {
+            return (outcome = "Ticketiv confirmation without a Paystack handoff")
+          }
           // Ignore Next.js's route announcer: it is also role="alert" and
           // reads the page title ("Checkout · Ticketiv").
           const alert = page.locator('[role="alert"]:visible:not(#__next-route-announcer__)').first()
           if (await alert.count()) return (outcome = `checkout error: ${(await alert.innerText()).trim()}`)
           return (outcome = "waiting")
         },
-        { timeout: 25_000, message: "payment handoff should redirect or show a checkout error" },
+        { timeout: 25_000, message: "checkout should reach Paystack or surface a checkout error" },
       )
       .not.toBe("waiting")
-    expect(outcome, "payment handoff must reach the provider without a checkout error").toBe("redirected")
+    expect(outcome, "a paid checkout must reach Paystack").toBe("Paystack hosted checkout")
   })
 })
