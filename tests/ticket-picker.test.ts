@@ -185,7 +185,7 @@ describe("inline mobile tickets", () => {
     await jump()
     expect(cartValue()).toBe(`${GA}:1,${VIP}:1`)
     expect(actions.loadTicketPickerAction).toHaveBeenCalledTimes(1)
-    expect(container.querySelector('[aria-live="polite"]')?.textContent).toMatch(/Total · 2 tickets.*400/)
+    expect(container.querySelector('form [aria-live="polite"]')?.textContent).toMatch(/Total · 2 tickets.*400/)
     await act(async () => {
       ;(container.querySelector('button[type="submit"]') as HTMLButtonElement).click()
     })
