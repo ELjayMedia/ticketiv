@@ -12,7 +12,7 @@ import {
   mapCheckoutTicketType,
 } from "@/lib/mappers/checkout";
 import { loadCheckoutAvailability } from "@/lib/checkout/availability";
-import { clampCart, parseCartParam, serializeCart, type CartLine } from "@/lib/checkout/cart";
+import { clampCart, parseCartParam, serializeCart, ticketSelectionHref, type CartLine } from "@/lib/checkout/cart";
 import { getEffectivePaymentMethodsForEvent, getTicketTypePaymentMethods } from "@/lib/payments/availability";
 import {
   createPaymentChannelUnavailableError,
@@ -44,6 +44,10 @@ export default async function CheckoutPage({
 }) {
   const { id } = await params;
   const { hold: holdCode, items: itemsParam, tt, qty } = await searchParams;
+  const suppliedItems = parseCartParam(itemsParam);
+  const suppliedCart = suppliedItems.length > 0
+    ? suppliedItems
+    : tt ? parseCartParam(`${tt}:${Math.max(1, Number(qty) || 1)}`) : [];
 
   const supabase = await createServerSupabaseClient();
 
@@ -72,7 +76,7 @@ export default async function CheckoutPage({
       .gt("expires_at", new Date().toISOString())
       .maybeSingle();
 
-    if (!hold) redirect(`/events/${id}?hold_expired=1`);
+    if (!hold) redirect(ticketSelectionHref(id, suppliedCart, true));
 
     holdSeconds = Math.max(
       0,
@@ -106,12 +110,7 @@ export default async function CheckoutPage({
   const defaultBuyerEmail = user?.email ?? "";
 
   const mappedTypes = ticketTypes.map(mapCheckoutTicketType);
-  const requestedCart =
-    parseCartParam(itemsParam).length > 0
-      ? parseCartParam(itemsParam)
-      : tt
-        ? [{ ticketTypeId: tt, quantity: Math.max(1, Number(qty) || 1) }]
-        : holdCart;
+  const requestedCart = suppliedCart.length > 0 ? suppliedCart : holdCart;
   const cart = clampCart(requestedCart, mappedTypes);
   // Nothing (left) to buy — send the buyer back to the picker with whatever
   // they had, so they can choose again instead of paying for nothing.
@@ -130,7 +129,7 @@ export default async function CheckoutPage({
     row.id,
     cart.map((line) => line.ticketTypeId),
   );
-  const editTicketsHref = `/events/${id}?${new URLSearchParams({ tickets: "1", items: serializeCart(cart) }).toString()}`;
+  const editTicketsHref = ticketSelectionHref(id, cart);
 
   // The tickets each have methods but share none: say which ticket takes
   // which method instead of a generic "checkout paused".
@@ -148,7 +147,7 @@ export default async function CheckoutPage({
               name: t.name,
               quantity: line.quantity,
               methods: t.methods.map((m) => m.label),
-              href: `/events/${id}/checkout?${new URLSearchParams({ items: serializeCart([line]) }).toString()}`,
+              href: ticketSelectionHref(id, [line]),
             };
           })}
         />

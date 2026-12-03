@@ -17,6 +17,7 @@ import { PromoCodeInput, promoDiscountMinor, type AppliedPromo } from "@/compone
 import { trackBuyerFunnel } from "@/components/analytics/buyer-funnel";
 import { cartSubtotalMinor, checkoutTotalMinor, type CheckoutCartLine } from "@/lib/checkout/pricing";
 import { checkoutPayBlocker } from "@/lib/checkout/pay-blocker";
+import { ticketSelectionHref } from "@/lib/checkout/cart";
 
 /* ──────────────────────────────────────────────────────────────
  * Mobile checkout · `/events/[id]/checkout` on phones.
@@ -144,14 +145,16 @@ export function MobileCheckout({
     }
   }
 
+  const expiredSelectionHref = ticketSelectionHref(eventId, items, true);
+
   // TICK-200: when the hold expires (holdRemaining hits 0), redirect to
   // the event page with a banner so the buyer can request a new hold.
   React.useEffect(() => {
     if (holdSeconds <= 0) return; // no hold was created — no redirect
     if (holdRemaining <= 0) {
-      router.replace(`/events/${eventId}?hold_expired=1`);
+      router.replace(expiredSelectionHref);
     }
-  }, [holdRemaining, holdSeconds, eventId, router]);
+  }, [holdRemaining, holdSeconds, expiredSelectionHref, router]);
 
   // Activity-based hold extension: real users who scroll/tap/type during
   // checkout shouldn't get punished by an unresponsive timer. When the
@@ -269,24 +272,35 @@ export function MobileCheckout({
           </div>
         </section>
 
-        {/* Payment */}
-        <section className="px-5 pb-4">
-          <div className="text-label mb-2">Pay with</div>
-          <div className="flex flex-col gap-1.5">
-            {paymentMethods.map((p) => (
-              <RadioCard
-                key={p.id}
-                name="payment"
-                value={p.id}
-                selected={paymentId === p.id}
-                onChange={setPaymentId}
-                leading={<PaymentBadge type={p.type} />}
-                title={p.label}
-                subtitle={p.sub}
-              />
-            ))}
-          </div>
-        </section>
+        {total > 0 && paymentMethods.length > 0 && (
+          <section className="px-5 pb-4" aria-labelledby="buyer-payment-method">
+            <h2 id="buyer-payment-method" className="text-label mb-2">Pay with</h2>
+            {paymentMethods.length === 1 ? (
+              <Card flat className="flex items-center gap-3 p-3">
+                <PaymentBadge type={paymentMethods[0].type} />
+                <div className="flex flex-col">
+                  <span className="text-[14px] font-semibold">{paymentMethods[0].label}</span>
+                  <span className="text-[12px] text-ink-3">{paymentMethods[0].sub}</span>
+                </div>
+              </Card>
+            ) : (
+              <div className="flex flex-col gap-1.5">
+                {paymentMethods.map((p) => (
+                  <RadioCard
+                    key={p.id}
+                    name="payment"
+                    value={p.id}
+                    selected={paymentId === p.id}
+                    onChange={setPaymentId}
+                    leading={<PaymentBadge type={p.type} />}
+                    title={p.label}
+                    subtitle={p.sub}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
+        )}
 
         {/* Reassurance block */}
         <section className="px-5 pb-4">
@@ -338,12 +352,12 @@ export function MobileCheckout({
             disabled={payBlocker !== null || submitting}
             className="flex flex-1 items-center justify-center gap-2 rounded-[var(--radius-md)] bg-accent px-4 py-3.5 text-[14px] font-semibold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {submitting ? "Starting payment…" : payBlocker ?? `Pay ${formatPrice(total, currency)}`}
+            {submitting ? "Starting payment…" : payBlocker ?? (total === 0 ? "Get tickets" : `Pay ${formatPrice(total, currency)}`)}
             {!submitting && !payBlocker && <Icon name="arrowR" size={16} />}
           </button>
         </div>
         <p className="mt-2 text-center text-[11px] text-ink-3">
-          By paying you agree to the{" "}
+          {total === 0 ? "By booking you agree to the" : "By paying you agree to the"}{" "}
           <Link href="/terms" className="font-semibold text-accent hover:underline">Terms</Link>
           {" "}and{" "}
           <Link href="/refund-policy" className="font-semibold text-accent hover:underline">refund policy</Link>.

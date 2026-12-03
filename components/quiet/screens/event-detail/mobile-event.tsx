@@ -159,11 +159,6 @@ export function MobileEvent({ event }: MobileEventProps) {
           </Photo>
         </div>
 
-        <section className="flex flex-col gap-3 px-5 pt-4">
-          <OrganizerBadge event={event} follows={follows} compact />
-          {event.sponsors?.length ? <PresentedBy sponsors={event.sponsors} /> : null}
-        </section>
-
         {(event.lifecycle === "ended" || event.lifecycle === "cancelled") && (
           <section className="px-5 pt-4">
             <Card className="border-line-2 bg-surface p-4" flat>
@@ -206,11 +201,12 @@ export function MobileEvent({ event }: MobileEventProps) {
           </div>
         </section>
 
-        <TrustSignalsRow event={event} />
-
         {showInlineTickets && (
           <InlineTicketPicker onVisibleChange={setTicketsVisible}>
             <SoldOutResaleNotice ticketTypes={ticketTypes} lifecycle={event.lifecycle} className="mb-3" />
+            <a href="#entry-and-refunds" className="mb-3 inline-block text-xs font-semibold text-accent underline">
+              Entry and refund information
+            </a>
           </InlineTicketPicker>
         )}
 
@@ -229,6 +225,13 @@ export function MobileEvent({ event }: MobileEventProps) {
             </ul>
           </section>
         )}
+
+        <section className="flex flex-col gap-3 px-5 pt-4">
+          <OrganizerBadge event={event} follows={follows} compact />
+          {event.sponsors?.length ? <PresentedBy sponsors={event.sponsors} /> : null}
+        </section>
+
+        <TrustSignalsRow event={event} />
 
         {event.description && (
           <section className="px-5 pt-5">
@@ -311,7 +314,7 @@ export function MobileEvent({ event }: MobileEventProps) {
           </section>
         ) : null}
 
-        <section className="px-5 pb-6 pt-5">
+        <section id="entry-and-refunds" className="px-5 pb-6 pt-5">
           <FaqSection event={event} headingClass="text-h3" />
         </section>
 
