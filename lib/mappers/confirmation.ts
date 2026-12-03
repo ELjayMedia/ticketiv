@@ -61,13 +61,13 @@ function copyForState(state: ConfirmationState): { headline: string; statusNote:
     case "pending":
       return {
         headline: "Confirming your payment…",
-        statusNote: "We're waiting for your bank to confirm. This usually takes a few seconds.",
+        statusNote: "We're waiting for your payment provider. Check the status here before trying again.",
         paymentDescription: "Pending",
       };
     case "failed":
       return {
         headline: "Payment didn't go through.",
-        statusNote: "Your card or bank declined the charge. Pick a ticket again to retry.",
+        statusNote: "We couldn’t complete the payment. Choose your tickets again to retry.",
         paymentDescription: "Failed",
       };
     case "refunded":

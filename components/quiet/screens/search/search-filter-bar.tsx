@@ -84,7 +84,7 @@ export function SearchFilterBar({ categories, cities, selected }: SearchFilterBa
         <FilterSelect
           icon="cal"
           ariaLabel="Filter by date"
-          value={selected.when ?? ""}
+          value={WHEN_OPTIONS.some((option) => option.value === selected.when) ? selected.when ?? "" : ""}
           onChange={(v) => replaceParam("when", v || null)}
         >
           {WHEN_OPTIONS.map((o) => (

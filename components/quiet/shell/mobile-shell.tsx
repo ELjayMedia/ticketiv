@@ -18,19 +18,13 @@ export const ATTENDEE_TABS: AttendeeTabItem[] = [
     href: "/",
     icon: "spark",
     label: "Discover",
-    match: (p) => p === "/" || p.startsWith("/events"),
+    match: (p) => p === "/" || /^\/(events|search|artists|venues|calendar)(?:\/|$)/.test(p),
   },
   {
     href: "/tickets",
     icon: "ticket",
-    label: "Tickets",
+    label: "My Tickets",
     match: (p) => p.startsWith("/tickets") || p.startsWith("/orders"),
-  },
-  {
-    href: "/friends",
-    icon: "users",
-    label: "Friends",
-    match: (p) => p.startsWith("/friends"),
   },
   {
     href: "/me",
@@ -38,6 +32,7 @@ export const ATTENDEE_TABS: AttendeeTabItem[] = [
     label: "You",
     match: (p) =>
       p.startsWith("/me") ||
+      p.startsWith("/friends") ||
       p.startsWith("/account") ||
       p.startsWith("/notifications") ||
       p.startsWith("/payments") ||
