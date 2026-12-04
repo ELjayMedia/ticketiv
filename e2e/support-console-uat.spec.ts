@@ -1,12 +1,12 @@
-import { randomBytes } from "node:crypto"
+import { randomBytes, randomUUID } from "node:crypto"
 
 import { expect, test } from "./support/fixtures"
 import { createUatAdmin, readAuthenticatedUatConfig } from "./support/uat-auth"
 
 const config = readAuthenticatedUatConfig()
 const base = "https://uat.ticketiv.app"
-const orderPath = "/super-admin/order/da7a0005-0000-4000-8000-000000000001"
-const buyerEmail = "uat-buyer1@uat.ticketiv.invalid"
+const publicFixtureOrg = "da7a0000-0000-4000-8000-000000000001"
+const publicFixtureTicketType = "da7a0004-0000-4000-8000-000000000004"
 
 test("support finds the seeded order and opens ticket recovery without sending", async ({ page }) => {
   test.skip(process.env.E2E_STRICT !== "1", "Requires isolated Ticketiv UAT.")
@@ -15,12 +15,32 @@ test("support finds the seeded order and opens ticket recovery without sending",
 
   const admin = createUatAdmin(config)
   const email = `uat-support-${randomBytes(12).toString("hex")}@uat.ticketiv.invalid`
+  const orderId = randomUUID()
+  const ticketId = randomUUID()
+  const orderPath = `/super-admin/order/${orderId}`
+  const buyerEmail = `uat-support-buyer-${orderId}@uat.ticketiv.invalid`
+  const ticketCode = `UAT-SUPPORT-${ticketId}`
   const password = `Tiv-${randomBytes(24).toString("base64url")}!9a`
   const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true })
   if (error || !data.user?.id) throw new Error("Unable to provision a synthetic UAT support user.")
   const userId = data.user.id
 
   try {
+    // Other specs reset the shared paid-order fixture. Own the order and ticket
+    // here, using only the public event fixture that their cleanup preserves.
+    const order = await admin.from("orders").insert({
+      id: orderId, org_id: publicFixtureOrg, buyer_email: buyerEmail, email: buyerEmail,
+      total_cents: 15000, subtotal_cents: 15000, item_count: 1,
+      currency: "ZAR", status: "paid", channel: "online",
+    })
+    if (order.error) throw new Error("Unable to create the run-owned UAT order.")
+
+    const ticket = await admin.from("order_items").insert({
+      id: ticketId, order_id: orderId, ticket_type_id: publicFixtureTicketType,
+      ticket_code: ticketCode, status: "issued",
+    })
+    if (ticket.error) throw new Error("Unable to create the run-owned UAT ticket.")
+
     const access = await admin.from("admin_users").insert({ user_id: userId, role_tier: "support_admin", active: true })
     if (access.error) throw new Error("Unable to grant support role to the synthetic UAT user.")
 
@@ -29,6 +49,10 @@ test("support finds the seeded order and opens ticket recovery without sending",
     await page.getByLabel("Password *").fill(password)
     await page.getByRole("button", { name: /^Log in$/ }).click()
     await expect(page).toHaveURL(`${base}/super-admin`, { timeout: 30_000 })
+
+    const fixture = await admin.from("order_items").select("order_id,status").eq("id", ticketId).single()
+    expect(fixture.error, "Run-owned ticket must exist before browser search.").toBeNull()
+    expect(fixture.data).toEqual({ order_id: orderId, status: "issued" })
 
     await page.goto("/super-admin/search")
     const search = page.getByRole("search").filter({ has: page.locator("#admin-search") })
@@ -40,7 +64,7 @@ test("support finds the seeded order and opens ticket recovery without sending",
     await result.click()
     await expect(page).toHaveURL(`${base}${orderPath}`)
     await expect(page.getByText("What happened", { exact: true })).toBeVisible()
-    await expect(page.getByText("UAT-PAID-0001", { exact: true })).toBeVisible()
+    await expect(page.getByText(ticketCode, { exact: true })).toBeVisible()
 
     await expect(page.getByRole("button", { name: /^Reissue a ticket/ })).toBeEnabled()
     await page.getByRole("button", { name: /^Resend tickets/ }).click()
@@ -50,8 +74,12 @@ test("support finds the seeded order and opens ticket recovery without sending",
     await expect(recoveryForm.getByRole("button", { name: "Resend tickets", exact: true })).toBeEnabled()
     // Do not submit: this test must not deliver email or change ticket state.
   } finally {
+    const ticketCleanup = await admin.from("order_items").delete().eq("id", ticketId)
+    const orderCleanup = await admin.from("orders").delete().eq("id", orderId)
     const grant = await admin.from("admin_users").delete().eq("user_id", userId)
     const login = await admin.auth.admin.deleteUser(userId)
-    if (grant.error || login.error) throw new Error("Unable to clean up the synthetic UAT support user.")
+    if (ticketCleanup.error || orderCleanup.error || grant.error || login.error) {
+      throw new Error("Unable to clean up one or more run-owned UAT support fixtures.")
+    }
   }
 })
