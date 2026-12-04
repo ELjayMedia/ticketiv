@@ -138,6 +138,7 @@ jobs:
       - name: Run browser UAT
         run: >-
           pnpm test:e2e e2e/discovery-to-checkout.spec.ts
+          e2e/support-console-uat.spec.ts
           e2e/anonymous-privilege-boundaries.spec.ts
           e2e/authenticated-org-boundaries.spec.ts
           e2e/refunded-ticket-propagation.spec.ts
