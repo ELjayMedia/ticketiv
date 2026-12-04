@@ -31,7 +31,7 @@ test("support finds the seeded order and opens ticket recovery without sending",
     await expect(page).toHaveURL(`${base}/super-admin`, { timeout: 30_000 })
 
     await page.goto("/super-admin/search")
-    const search = page.getByRole("search")
+    const search = page.getByRole("search").filter({ has: page.locator("#admin-search") })
     await search.getByRole("searchbox").fill(buyerEmail)
     await search.getByRole("button", { name: "Search", exact: true }).click()
 
