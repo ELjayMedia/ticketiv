@@ -49,9 +49,9 @@ export default async function EventDetailPage({ params }: EventDetailPageProps) 
   const nextAction = caps.manage ? getEventNextAction(orgId, event) : null
   const destinations = [
     { label: "Overview", href: eventPath, visible: true },
-    { label: "Setup", href: `${eventPath}/edit?step=basics`, visible: caps.manage },
-    { label: "Orders", href: `${eventPath}/orders`, visible: caps.manage },
-    { label: "Door", href: `${eventPath}/door`, visible: caps.manage || caps.staff },
+    { label: "Setup", href: `/orgs/${orgId}/events/${eventId}/edit?step=basics`, visible: caps.manage },
+    { label: "Orders", href: `/orgs/${orgId}/events/${eventId}/orders`, visible: caps.manage },
+    { label: "Door", href: `/orgs/${orgId}/events/${eventId}/door`, visible: caps.manage || caps.staff },
   ].filter((item) => item.visible)
 
   return (
@@ -92,6 +92,7 @@ export default async function EventDetailPage({ params }: EventDetailPageProps) 
             ))}
           </nav>
           <div className="flex flex-wrap gap-3 text-[13px]">
+            {caps.manage && <Link href={`/orgs/${orgId}/events/${eventId}/edit?step=tickets`} className="text-accent underline-offset-4 hover:underline">Ticket setup</Link>}
             {caps.manage && <Link href={`${eventPath}/guide`} className="text-accent underline-offset-4 hover:underline">Attendee guide</Link>}
             {caps.payouts && <Link href={`/orgs/${orgId}/finance`} className="text-accent underline-offset-4 hover:underline">Finance</Link>}
           </div>
