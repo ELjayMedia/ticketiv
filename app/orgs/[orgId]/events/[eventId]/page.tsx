@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation"
 import Link from "next/link"
 
-import { Card, CardBody } from "@/components/quiet/ui/card"
+import { Card } from "@/components/quiet/ui/card"
 import { Icon } from "@/components/quiet/ui/icon"
 import { EventManagementTabs } from "@/components/event-management-tabs"
 import { getMyOrgCapabilities } from "@/lib/data/organizer/access"
@@ -10,6 +10,7 @@ import { DuplicateEventButton } from "../_components/duplicate-event-button"
 import { EventStatusBar } from "./_components/event-status-bar"
 import { createServerSupabaseClient } from "@/lib/supabase-server"
 import { requireEventManager } from "@/lib/organizer/access"
+import { getEventNextAction } from "../../_lib/organizer-next-action"
 
 export const dynamic = "force-dynamic"
 
@@ -23,7 +24,11 @@ interface EventDetailPageProps {
 export default async function EventDetailPage({ params }: EventDetailPageProps) {
   const { orgId, eventId } = await params
   const access = await requireEventManager(orgId, eventId)
-  const { event } = await requireOrganizerEventManager(orgId, eventId)
+  const { event } = await requireOrganizerEventManager(
+    orgId,
+    eventId,
+    "id, title, starts_at, ends_at, status, cover_image_url, description, org_id",
+  )
   // Pause / cancel / archive: owners, admins and platform admins (was on the
   // retired Operations page).
   const canManageStatus =
@@ -40,56 +45,13 @@ export default async function EventDetailPage({ params }: EventDetailPageProps) 
 
   if (!event) return redirect("/403")
 
+  const eventPath = `/orgs/${orgId}/events/${eventId}`
+  const nextAction = caps.manage ? getEventNextAction(orgId, event) : null
   const destinations = [
-    {
-      label: "Overview",
-      description: "Live performance and event status.",
-      href: `/orgs/${orgId}/events/${eventId}`,
-      icon: "trending",
-      visible: true,
-    },
-    {
-      label: "Tickets",
-      description: "Ticket types, pricing and inventory.",
-      href: `/orgs/${orgId}/events/${eventId}/edit?step=tickets`,
-      icon: "ticket",
-      visible: caps.manage,
-    },
-    {
-      label: "Orders",
-      description: "Orders, attendees and exports.",
-      href: `/orgs/${orgId}/events/${eventId}/orders`,
-      icon: "fileText",
-      visible: caps.manage,
-    },
-    {
-      label: "Attendee guide",
-      description: "Entry, directions, running order and updates for ticket holders.",
-      href: `/orgs/${orgId}/events/${eventId}/guide`,
-      icon: "info",
-      visible: caps.manage,
-    },
-    {
-      label: "Door",
-      description: "Scanner, guestlist, box office, live counts and scan history.",
-      href: `/orgs/${orgId}/events/${eventId}/door`,
-      icon: "qr",
-      visible: caps.manage || caps.staff,
-    },
-    {
-      label: "Finance",
-      description: "Workspace sales and payout activity.",
-      href: `/orgs/${orgId}/finance`,
-      icon: "wallet",
-      visible: caps.payouts,
-    },
-    {
-      label: "Settings",
-      description: "Edit dates, venue, policies and publishing.",
-      href: `/orgs/${orgId}/events/${eventId}/edit?step=basics`,
-      icon: "settings",
-      visible: caps.manage,
-    },
+    { label: "Overview", href: eventPath, visible: true },
+    { label: "Setup", href: `/orgs/${orgId}/events/${eventId}/edit?step=basics`, visible: caps.manage },
+    { label: "Orders", href: `/orgs/${orgId}/events/${eventId}/orders`, visible: caps.manage },
+    { label: "Door", href: `/orgs/${orgId}/events/${eventId}/door`, visible: caps.manage || caps.staff },
   ].filter((item) => item.visible)
 
   return (
@@ -107,6 +69,11 @@ export default async function EventDetailPage({ params }: EventDetailPageProps) 
           <div className="mt-4 flex items-start justify-between gap-4">
             <h1 className="text-h1">{event.title}</h1>
             <div className="flex flex-wrap items-center gap-2">
+              {nextAction && nextAction.kind !== "overview" && (
+                <Link href={nextAction.href} className="inline-flex items-center gap-2 rounded-md bg-ink px-4 py-2 text-sm font-semibold text-surface">
+                  {nextAction.label} <Icon name="arrowR" size={16} />
+                </Link>
+              )}
               {canManageStatus && (
                 <EventStatusBar orgId={orgId} eventId={eventId} status={event.status ?? ""} issuedTickets={issuedTickets} />
               )}
@@ -116,23 +83,20 @@ export default async function EventDetailPage({ params }: EventDetailPageProps) 
           {event.description && <p className="mt-1 text-[14px] text-ink-3">{event.description}</p>}
         </div>
 
-        <section aria-label="Event management" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {destinations.map((item) => (
-            <Link key={item.label} href={item.href} className="block">
-              <Card className="h-full transition-colors hover:border-line-2">
-                <CardBody className="flex h-full items-start gap-3 p-4">
-                  <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-bg text-ink-2">
-                    <Icon name={item.icon as any} size={17} />
-                  </span>
-                  <div>
-                    <h2 className="text-[14px] font-semibold text-ink">{item.label}</h2>
-                    <p className="mt-1 text-[12px] leading-relaxed text-ink-3">{item.description}</p>
-                  </div>
-                </CardBody>
-              </Card>
-            </Link>
-          ))}
-        </section>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <nav aria-label="Event workspace" className="flex flex-wrap gap-2">
+            {destinations.map((item) => (
+              <Link key={item.label} href={item.href} className="rounded-md border border-line px-3 py-2 text-sm font-medium hover:bg-surface">
+                {item.label}
+              </Link>
+            ))}
+          </nav>
+          <div className="flex flex-wrap gap-3 text-[13px]">
+            {caps.manage && <Link href={`/orgs/${orgId}/events/${eventId}/edit?step=tickets`} className="text-accent underline-offset-4 hover:underline">Ticket setup</Link>}
+            {caps.manage && <Link href={`${eventPath}/guide`} className="text-accent underline-offset-4 hover:underline">Attendee guide</Link>}
+            {caps.payouts && <Link href={`/orgs/${orgId}/finance`} className="text-accent underline-offset-4 hover:underline">Finance</Link>}
+          </div>
+        </div>
 
         {event.cover_image_url && (
           <Card className="overflow-hidden">

@@ -19,21 +19,9 @@ import { Chip } from "@/components/quiet/ui/chip"
 import { Icon } from "@/components/quiet/ui/icon"
 import { useEventRealtime } from "@/hooks/use-event-realtime"
 import styles from "./EventWizardClient.module.css"
+import { EVENT_SETUP_STAGES, EVENT_SETUP_STEPS, getEventSetupStep, type EventSetupStep } from "./event-setup-steps"
 
 // TICK-48 / TICK-361 — Event editor shell (Quiet UI)
-
-const STEPS = [
-  { key: "basics", label: "Basics" },
-  { key: "lineup", label: "Lineup" },
-  { key: "schedule", label: "Dates" },
-  { key: "venue", label: "Venue" },
-  { key: "sponsors", label: "Sponsors" },
-  { key: "tickets", label: "Tickets" },
-  { key: "policies", label: "Payments & policies" },
-  { key: "publish", label: "Publish" },
-] as const
-
-type StepKey = (typeof STEPS)[number]["key"]
 
 type EditableEvent = {
   id: string
@@ -48,16 +36,13 @@ type EventChangePayload = {
   new?: Partial<EditableEvent>
 }
 
-function isStepKey(value: string): value is StepKey {
-  return STEPS.some((step) => step.key === value)
-}
-
 export default function EventWizardClient({ orgId, eventId }: { orgId: string; eventId: string }) {
   const router = useRouter()
   const searchParams = useSearchParams()
-  const requestedStep = searchParams?.get("step") ?? "basics"
-  const step: StepKey = isStepKey(requestedStep) ? requestedStep : "basics"
-  const currentStepIndex = STEPS.findIndex((wizardStep) => wizardStep.key === step)
+  const current = getEventSetupStep(searchParams?.get("step"))
+  const { key: step, stage } = current
+  const stageIndex = EVENT_SETUP_STAGES.findIndex((item) => item.key === stage)
+  const relatedSteps = EVENT_SETUP_STEPS.filter((item) => item.stage === stage)
 
   const [event, setEvent] = useState<EditableEvent | null>(null)
   const [loading, setLoading] = useState(true)
@@ -104,11 +89,11 @@ export default function EventWizardClient({ orgId, eventId }: { orgId: string; e
       if (saveStateTimer.current) clearTimeout(saveStateTimer.current)
       saveStateTimer.current = setTimeout(() => setSaveState("idle"), 1500)
     }
-  }, [])
+  }, [setEvent, setSaveState, setReadinessRefreshKey])
 
   useEventRealtime({ eventId, onChange: onRealtimeChange })
 
-  function go(next: StepKey) {
+  function go(next: EventSetupStep) {
     router.push(`/orgs/${orgId}/events/${eventId}/edit?step=${next}`)
   }
 
@@ -134,7 +119,7 @@ export default function EventWizardClient({ orgId, eventId }: { orgId: string; e
         <Card className="border-danger/30">
           <CardBody className="flex flex-col gap-2 p-5">
             <h2 className="text-h2">Access denied</h2>
-            <p className="text-[13px] text-ink-3">Event not found or you don't have permission to edit it.</p>
+            <p className="text-[13px] text-ink-3">Event not found or you don&apos;t have permission to edit it.</p>
             <Link href={`/orgs/${orgId}/events`} className="text-[13px] text-accent underline-offset-4 hover:underline">
               Back to events
             </Link>
@@ -170,28 +155,28 @@ export default function EventWizardClient({ orgId, eventId }: { orgId: string; e
             </div>
 
             <Chip size="sm" variant="muted" className="shrink-0 font-mono uppercase tracking-wider">
-              Step {currentStepIndex + 1} of {STEPS.length}
+              Step {stageIndex + 1} of {EVENT_SETUP_STAGES.length}
             </Chip>
           </div>
 
           <nav aria-label="Event setup steps" className="no-scrollbar -mx-1 mt-4 flex gap-1.5 overflow-x-auto px-1 pb-1">
-            {STEPS.map((wizardStep, index) => {
-              const current = wizardStep.key === step
+            {EVENT_SETUP_STAGES.map((wizardStep, index) => {
+              const selected = wizardStep.key === stage
 
               return (
                 <button
                   key={wizardStep.key}
                   type="button"
-                  aria-current={current ? "step" : undefined}
-                  onClick={() => go(wizardStep.key)}
+                  aria-current={selected ? "step" : undefined}
+                  onClick={() => go(wizardStep.entry)}
                   className={[
                     "inline-flex shrink-0 items-center gap-2 rounded-full border px-3 py-1.5 text-[12px] font-medium transition-colors",
-                    current
+                    selected
                       ? "border-ink bg-ink text-surface"
                       : "border-line-2 bg-surface text-ink-3 hover:bg-bg hover:text-ink",
                   ].join(" ")}
                 >
-                  <span className={`font-mono text-[10px] ${current ? "text-surface/70" : "text-ink-4"}`}>
+                  <span className={`font-mono text-[10px] ${selected ? "text-surface/70" : "text-ink-4"}`}>
                     {index + 1}
                   </span>
                   {wizardStep.label}
@@ -199,6 +184,26 @@ export default function EventWizardClient({ orgId, eventId }: { orgId: string; e
               )
             })}
           </nav>
+          {relatedSteps.length > 1 && (
+            <nav aria-label={stage === "details" ? "Event detail sections" : "Ticket setup sections"} className="mt-3 flex flex-wrap items-center gap-3">
+              {relatedSteps.map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => go(item.key)}
+                  aria-current={item.key === step ? "page" : undefined}
+                  className="rounded px-1 py-1 text-sm text-ink-3 underline-offset-4 hover:underline aria-[current=page]:font-semibold aria-[current=page]:text-ink"
+                >
+                  {item.key === "basics" ? "Core details" : item.label}
+                </button>
+              ))}
+              {stage === "details" && (
+                <Link href={`/orgs/${orgId}/events/${eventId}/guide`} className="px-1 py-1 text-sm text-ink-3 underline-offset-4 hover:underline">
+                  Attendee guide
+                </Link>
+              )}
+            </nav>
+          )}
         </div>
       </header>
 
@@ -207,7 +212,19 @@ export default function EventWizardClient({ orgId, eventId }: { orgId: string; e
           <CardBody className="p-5 sm:p-6">
             <DuplicateEventNotice eventId={eventId} refreshKey={readinessRefreshKey} />
             {step === "basics" && (
-              <BasicsStep event={event} onSaving={handleSaving} onError={() => setSaveState("error")} />
+              <div className="divide-y divide-line">
+                <div className="pb-6">
+                  <BasicsStep event={event} onSaving={handleSaving} onError={() => setSaveState("error")} />
+                </div>
+                <section aria-label="Event dates" className="py-6">
+                  <h2 className="mb-3 text-h3">Dates</h2>
+                  <ScheduleStep eventId={eventId} onSaving={handleSaving} />
+                </section>
+                <section aria-label="Event venue" className="pt-6">
+                  <h2 className="mb-3 text-h3">Venue</h2>
+                  <VenueStep eventId={eventId} onSaving={handleSaving} />
+                </section>
+              </div>
             )}
             {step === "lineup" && <LineupStep eventId={eventId} onSaving={handleSaving} />}
             {step === "schedule" && <ScheduleStep eventId={eventId} onSaving={handleSaving} />}
@@ -215,7 +232,20 @@ export default function EventWizardClient({ orgId, eventId }: { orgId: string; e
             {step === "sponsors" && <SponsorsStep eventId={eventId} onSaving={handleSaving} />}
             {step === "tickets" && <TicketsStep eventId={eventId} onSaving={handleSaving} />}
             {step === "policies" && <PoliciesStep eventId={eventId} onSaving={handleSaving} />}
-            {step === "publish" && <PublishStep event={event} onSaving={handleSaving} />}
+            {step === "publish" && <PublishStep key={eventId} event={event} orgId={orgId} onSaving={handleSaving} />}
+            {stage !== "review" && (
+              <div className="mt-6 flex flex-col gap-2 border-t border-line pt-4 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-[13px] text-ink-3">Save any changes above before continuing.</p>
+                <button
+                  type="button"
+                  onClick={() => go(stage === "details" ? "tickets" : "publish")}
+                  className="inline-flex items-center justify-center gap-2 rounded-md bg-ink px-4 py-2 text-sm font-semibold text-surface"
+                >
+                  {stage === "details" ? "Continue to tickets" : "Review & publish"}
+                  <Icon name="arrowR" size={16} />
+                </button>
+              </div>
+            )}
           </CardBody>
         </Card>
 

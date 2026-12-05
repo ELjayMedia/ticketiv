@@ -156,7 +156,15 @@ export function OrgSidebar({ orgId, orgName, roleLabel, ...access }: OrgNavProps
 
 export function OrgTopTabs({ orgId, orgName, ...access }: OrgNavProps) {
   const pathname = usePathname() ?? "";
-  const items = visibleOrgNavItems(access);
+  const visibleItems = visibleOrgNavItems(access);
+  // Finance already links directly to Payouts; keep both routes, but one
+  // primary entry is enough on the phone. Door-only roles still get Scan.
+  const canOpenPayouts = visibleItems.some((item) => item.section === "payouts");
+  const items = visibleItems.flatMap((item) => {
+    if (item.section === "payouts" && visibleItems.some((entry) => entry.section === "finance")) return [];
+    if (item.section === "finance" && canOpenPayouts) return [{ ...item, label: "Money", also: ["payouts"] }];
+    return [item];
+  });
 
   return (
     <div className="sticky top-0 z-30 border-b border-line bg-surface pt-[env(safe-area-inset-top)] md:hidden print:hidden">
