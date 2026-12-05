@@ -14,10 +14,11 @@ import {
 import { requireAdminRole } from "@/lib/super-admin/auth"
 import { HomeAside, type HealthRow } from "@/components/super-admin/HomeAside"
 import { WorkQueues } from "@/components/super-admin/WorkQueues"
+import { getHomeQueue } from "@/components/super-admin/home-queue-view"
 import { getRecentAdminActivity, getWorkQueues } from "@/lib/data/admin/console-ops"
 import { deltaPayPayoutsAvailable } from "@/lib/payouts/deltapay-payouts"
 import { getChatwootConfig } from "@/lib/support/chatwoot"
-import { QUEUES, canDo, type QueueKey } from "@/lib/super-admin/console"
+import { canDo } from "@/lib/super-admin/console"
 import { ADMIN_ROLE_TIERS } from "@/lib/super-admin/permissions"
 
 // TICK-50 — Command centre overview with role-tier awareness
@@ -39,8 +40,7 @@ export default async function SuperAdminPage({ searchParams }: { searchParams: P
   const { user, roleTier } = await requireAdminRole(ADMIN_ROLE_TIERS)
   const canAct = roleTier !== "read_only_admin"
   const { queue } = await searchParams
-  const activeQueue: QueueKey | "all" | "mine" =
-    queue === "mine" || QUEUES.some((q) => q.key === queue) ? (queue as QueueKey | "mine") : "all"
+  const { active: activeQueue, team } = getHomeQueue(roleTier, queue)
   const [{ metrics, attention, operations, categories }, queues, activity, chatwoot, payoutsOn] = await Promise.all([
     getCommandCentreData(),
     getWorkQueues(user.id),
@@ -91,7 +91,7 @@ export default async function SuperAdminPage({ searchParams }: { searchParams: P
       <section className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-semibold tracking-tight text-ink">
-            {greeting}. {queueTotal === 0 ? "Nothing needs you right now." : `${queueTotal} thing${queueTotal === 1 ? "" : "s"} need${queueTotal === 1 ? "s" : ""} you.`}
+            {greeting}. {queueTotal === 0 ? "Nothing needs you right now." : `${queueTotal} thing${queueTotal === 1 ? "" : "s"} need${queueTotal === 1 ? "s" : ""} attention.`}
           </h1>
           <p className="text-sm text-ink-3">Work queues pull problems to you. The numbers below are how the platform is doing.</p>
         </div>
@@ -103,7 +103,7 @@ export default async function SuperAdminPage({ searchParams }: { searchParams: P
       </section>
 
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_20rem]">
-        <WorkQueues data={queues} active={activeQueue} canTake={canDo("take_queue_item", roleTier)} />
+        <WorkQueues data={queues} active={activeQueue} team={team} canTake={canDo("take_queue_item", roleTier)} />
         <HomeAside health={health} activity={activity} />
       </div>
 
