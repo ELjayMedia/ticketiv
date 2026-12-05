@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 const mocks = vi.hoisted(() => ({
   context: { user: { id: "11111111-1111-4111-8111-111111111111", email: "support@example.com" }, role: "support_admin" } as any,
   deliver: vi.fn(),
+  ticketTokenConfigured: vi.fn(() => true),
   inserts: [] as Array<{ table: string; row: any }>,
   updates: [] as Array<{ table: string; row: any }>,
   rows: {} as Record<string, any>,
@@ -29,6 +30,7 @@ vi.mock("@/lib/payout-crypto-core", () => ({
   encryptPayoutDetails: (details: Record<string, unknown>) => `enc:v2:test:${Object.keys(details).join(",")}`,
 }))
 vi.mock("@/lib/notifications/ticket-delivery", () => ({ deliverTicketsForOrder: mocks.deliver }))
+vi.mock("@/lib/ticket-tokens", () => ({ isTicketTokenConfigured: mocks.ticketTokenConfigured }))
 vi.mock("@/lib/notifications/channels/email", () => ({ sendEmail: vi.fn(async () => ({ status: "sent", ref: "x", provider: "resend" })) }))
 vi.mock("@/lib/super-admin/auth", async () => {
   const { canDo } = await import("@/lib/super-admin/console")
@@ -148,6 +150,7 @@ describe("support actions", () => {
     mocks.updates.length = 0
     mocks.rows = {}
     mocks.context.role = "support_admin"
+    mocks.ticketTokenConfigured.mockReturnValue(true)
     mocks.deliver.mockResolvedValue([{ channel: "email", status: "sent" }])
   })
 
@@ -169,6 +172,16 @@ describe("support actions", () => {
     const audit = mocks.inserts.find((i) => i.table === "audit_log")!.row
     expect(audit).toMatchObject({ actor_id: mocks.context.user.id, table_name: "orders", record_id: ORDER, action: "other" })
     expect(audit.changes).toMatchObject({ business_action: "admin_console", action: "resend_tickets", reason: "Buyer never got the email" })
+  })
+
+  it("does not send a buyer-only ticket link when signing is unavailable", async () => {
+    mocks.ticketTokenConfigured.mockReturnValue(false)
+    const reason = "Buyer never got the email"
+    const result = await resendTicketsAction(IDLE_RESULT, form({ orderId: ORDER, reason }))
+    expect(result).toMatchObject({ status: "error", message: expect.stringContaining("No email was sent.") })
+    expect(mocks.deliver).not.toHaveBeenCalled()
+    const audit = mocks.inserts.find((i) => i.table === "audit_log")!.row
+    expect(audit.changes).toMatchObject({ action: "resend_tickets", summary: "Tried to resend tickets", reason })
   })
 
   it("says plainly when nothing could be sent", async () => {
