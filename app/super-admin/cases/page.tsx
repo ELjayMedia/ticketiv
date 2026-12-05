@@ -5,6 +5,7 @@ import { Panel, Pill, when } from "@/components/super-admin/console-ui"
 import { CaseReplyForm, ResolveCaseForm } from "@/components/super-admin/CaseForms"
 import { CASE_CONVERSATION_ANCHOR, caseRecoveryHref } from "@/components/super-admin/case-recovery-navigation"
 import { listSavedReplies, matchCaseRecords } from "@/lib/data/admin/console-ops"
+import { CASE_DELIVERY_LABEL } from "@/lib/super-admin/case-delivery"
 import { requireAdminRole } from "@/lib/super-admin/auth"
 import { cn } from "@/lib/cn"
 import { chatwootConversationLink } from "@/lib/support/chatwoot-core"
@@ -177,6 +178,13 @@ export default async function CasesPage({ searchParams }: { searchParams: Promis
                       <span>
                         <span className="font-semibold text-ink">Order {o.ref}</span>
                         <span className="block text-ink-3">{[o.eventTitle, o.status].filter(Boolean).join(" · ")}</span>
+                        {o.status === "paid" ? (
+                          <span className="mt-1 block">
+                            <Pill tone={o.delivery === "failed" ? "danger" : o.delivery === "mixed" || o.delivery === "queued" ? "warning" : "muted"}>
+                              {CASE_DELIVERY_LABEL[o.delivery]}
+                            </Pill>
+                          </span>
+                        ) : null}
                       </span>
                       <span className="text-accent">Order</span>
                     </Link>
