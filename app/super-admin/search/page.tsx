@@ -32,7 +32,7 @@ export default async function AdminSearchPage({ searchParams }: { searchParams: 
         </p>
       </div>
 
-      <form action="/super-admin/search" method="get" role="search" className="flex flex-col gap-2">
+      <form action="/super-admin/search" method="get" role="search" aria-label="Admin search" className="flex flex-col gap-2">
         <label htmlFor="admin-search" className="text-label">
           Search
         </label>

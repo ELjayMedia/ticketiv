@@ -50,13 +50,15 @@ test("support finds the seeded order and opens ticket recovery without sending",
     await page.getByLabel("Password *").fill(password)
     await page.getByRole("button", { name: /^Log in$/ }).click()
     await expect(page).toHaveURL(`${base}/super-admin`, { timeout: 30_000 })
+    await expect(page.getByRole("search")).toHaveCount(1)
 
     const fixture = await admin.from("order_items").select("order_id,status,ticket_code").eq("id", ticketId).single()
     expect(fixture.error, "Run-owned ticket must exist before browser search.").toBeNull()
     expect(fixture.data).toEqual({ order_id: orderId, status: "issued", ticket_code: ticketCode })
 
     await page.goto("/super-admin/search")
-    const search = page.getByRole("search").filter({ has: page.locator("#admin-search") })
+    const search = page.getByRole("search", { name: "Admin search", exact: true })
+    await expect(page.getByRole("search")).toHaveCount(1)
     await search.getByRole("searchbox").fill(buyerEmail)
     await search.getByRole("button", { name: "Search", exact: true }).click()
 
@@ -74,6 +76,10 @@ test("support finds the seeded order and opens ticket recovery without sending",
     await recoveryForm.getByLabel("Reason (saved to the audit log)").fill("Synthetic order recovery verification")
     await expect(recoveryForm.getByRole("button", { name: "Resend tickets", exact: true })).toBeEnabled()
     // Do not submit: this test must not deliver email or change ticket state.
+    await page.goBack()
+    await expect(page).toHaveURL((url) => url.pathname === "/super-admin/search" && url.searchParams.get("q") === buyerEmail)
+    await expect(search.getByRole("searchbox")).toHaveValue(buyerEmail)
+    await expect(result).toBeVisible()
   } finally {
     const ticketCleanup = await admin.from("order_items").delete().eq("id", ticketId)
     const orderCleanup = await admin.from("orders").delete().eq("id", orderId)
