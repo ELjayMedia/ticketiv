@@ -73,6 +73,7 @@ test.describe("organizer draft creation and publish guard", () => {
   })
 
   test("owner creates a private draft and incomplete readiness blocks publication", async ({ page }, testInfo) => {
+    test.setTimeout(90_000)
     test.skip(
       !shouldRun(testInfo.project.name),
       "Organizer UAT requires E2E_STRICT=1, E2E_ALLOW_ISOLATED_UAT=1 and allow-listed TEST_SUPABASE_* env; runs on desktop only.",
@@ -172,6 +173,34 @@ test.describe("organizer draft creation and publish guard", () => {
     expect(after?.status).toBe("draft")
     expect(after?.visibility).not.toBe("public")
     expect(after?.published_at).toBeNull()
+
+    // Resume the same private draft from its existing overview.
+    const draftPath = `/orgs/${UAT_ORGS.alpha}/events/${draftEventId}`
+    await page.goto(draftPath)
+    await page.getByRole("link", { name: "Continue setup", exact: true }).click()
+    await expect(page).toHaveURL(`${config.baseUrl}${draftPath}/edit?step=basics`)
+
+    // The simpler three-stage navigation keeps advanced routes reachable.
+    await page.goto(`${draftPath}/edit?step=sponsors`)
+    await expect(setupNav.getByRole("button", { name: /Details/ })).toHaveAttribute("aria-current", "step")
+    await expect(page.getByRole("navigation", { name: "Event detail sections" })
+      .getByRole("button", { name: "Sponsors", exact: true })).toHaveAttribute("aria-current", "page")
+    await page.goto(`${draftPath}/edit?step=policies`)
+    await expect(setupNav.getByRole("button", { name: /Tickets/ })).toHaveAttribute("aria-current", "step")
+    await expect(page.getByRole("navigation", { name: "Ticket setup sections" })
+      .getByRole("button", { name: "Payments & policies", exact: true })).toHaveAttribute("aria-current", "page")
+
+    // A single desktop Money entry still reaches the original Payouts page.
+    await page.goto(draftPath)
+    const workspace = page.getByRole("navigation", { name: "Workspace", exact: true })
+    const money = workspace.getByRole("link", { name: "Money", exact: true })
+    await expect(money).toHaveCount(1)
+    await expect(workspace.getByRole("link", { name: "Payouts", exact: true })).toHaveCount(0)
+    await money.click()
+    await expect(page).toHaveURL(`${config.baseUrl}/orgs/${UAT_ORGS.alpha}/finance`)
+    await page.getByRole("link", { name: "Payouts", exact: true }).click()
+    await expect(page).toHaveURL(`${config.baseUrl}/orgs/${UAT_ORGS.alpha}/payouts`)
+    await expect(money).toHaveAttribute("aria-current", "page")
   })
 })
 

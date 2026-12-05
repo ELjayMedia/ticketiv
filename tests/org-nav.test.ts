@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { ORG_NAV_ITEMS, isOrgNavItemActive, visibleOrgNavItems } from "@/components/quiet/shell/org-nav"
+import { ORG_NAV_ITEMS, isOrgNavItemActive, visibleOrgNavItems, workspaceOrgNavItems } from "@/components/quiet/shell/org-nav"
 
 const labels = (items: { label: string }[]) => items.map((i) => i.label)
 const item = (label: string) => ORG_NAV_ITEMS.find((i) => i.label === label)!
@@ -34,6 +34,23 @@ describe("organizer workspace navigation", () => {
     const items = visibleOrgNavItems({ role: "scanner", storedRole: null, isPlatformAdmin: false })
     expect(labels(items)).toEqual(["Scan"])
     expect(items[0].href).toBe("/scan")
+  })
+
+  it("shows a single Money entry to roles already allowed to open both pages", () => {
+    const owner = workspaceOrgNavItems({ role: "manager", storedRole: "organizer_owner", isPlatformAdmin: false })
+    expect(labels(owner)).toEqual(["Dashboard", "Events", "Series", "Bookings", "Money", "Team", "Settings"])
+    const finance = workspaceOrgNavItems({ role: "finance", storedRole: "finance", isPlatformAdmin: false })
+    expect(labels(finance)).toEqual(["Dashboard", "Money"])
+    const money = finance.find(({ label }) => label === "Money")!
+    expect(money.path).toBe("finance")
+    expect(isOrgNavItemActive(money, "o1", "/orgs/o1/finance")).toBe(true)
+    expect(isOrgNavItemActive(money, "o1", "/orgs/o1/payouts/accounts")).toBe(true)
+    expect(isOrgNavItemActive(money, "o2", "/orgs/o1/payouts")).toBe(false)
+    const staff = workspaceOrgNavItems({ role: "staff", storedRole: "organizer_staff", isPlatformAdmin: false })
+    expect(labels(staff)).toEqual(["Events", "Scan"])
+    const scanner = workspaceOrgNavItems({ role: "scanner", storedRole: null, isPlatformAdmin: false })
+    expect(labels(scanner)).toEqual(["Scan"])
+    expect(scanner[0].href).toBe("/scan")
   })
 
   it("marks the section for nested pages as active", () => {
