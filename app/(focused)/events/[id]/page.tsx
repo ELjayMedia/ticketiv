@@ -12,6 +12,7 @@ import type { EventLineupRow, EventFriendRow } from "@/lib/mappers/event-detail"
 import { createPublicSupabaseClient } from "@/lib/supabase-public";
 import { eventTimeZone, formatEventDate, formatPriceLabel } from "@/lib/format";
 import { asCurrency } from "@/lib/currency";
+import { formatBuyerSchedule } from "@/lib/events/buyer-schedule";
 
 export const revalidate = 60;
 
@@ -37,6 +38,8 @@ async function fetchEventExtras(eventId: string, organizerId: string | null) {
       lineup: [] as EventLineupRow[],
       friends: [] as EventFriendRow[],
       refundPolicy: null as unknown,
+      eventZone: null,
+      occurrences: [],
       soldCount: null as number | null,
       attendeeCount: null as number | null,
       recentSoldCount: null as number | null,
@@ -45,7 +48,7 @@ async function fetchEventExtras(eventId: string, organizerId: string | null) {
     };
   }
 
-  const [ttRes, lineupRes, eventRes, liveStatsRes, orgEventsRes] = await Promise.all([
+  const [ttRes, lineupRes, eventRes, liveStatsRes, orgEventsRes, scheduleRes] = await Promise.all([
     supabase
       .from("ticket_types")
       .select("id, name, price_cents, quota")
@@ -56,7 +59,7 @@ async function fetchEventExtras(eventId: string, organizerId: string | null) {
       .select("event_artists(role, artist:artist_id(id, name, slug, image_url))")
       .eq("id", eventId)
       .maybeSingle(),
-    supabase.from("events").select("refund_policy").eq("id", eventId).maybeSingle(),
+    supabase.from("events").select("refund_policy,tz").eq("id", eventId).maybeSingle(),
     // Attendee-safe live stats (availability + check-ins only). Ticket sales and
     // revenue live in event_live_stats, which only organizers can read.
     (supabase.rpc as any)("fn_event_public_live_stats", { p_event_id: eventId }).maybeSingle(),
@@ -67,11 +70,13 @@ async function fetchEventExtras(eventId: string, organizerId: string | null) {
           .eq("org_id", organizerId)
           .eq("status", "published")
       : Promise.resolve({ count: null as number | null, error: null }),
+    supabase.from("event_dates").select("starts_at,ends_at").eq("event_id", eventId),
   ]);
 
   if (ttRes.error) console.error("[event-detail] ticket_types:", ttRes.error);
   if (lineupRes.error) console.error("[event-detail] lineup:", lineupRes.error);
-  if (eventRes.error) console.error("[event-detail] refund_policy:", eventRes.error);
+  if (eventRes.error) console.error("[event-detail] event metadata:", eventRes.error);
+  if (scheduleRes.error) console.error("[event-detail] event dates:", scheduleRes.error);
 
   type LineupEventRow = {
     event_artists: Array<{
@@ -97,6 +102,8 @@ async function fetchEventExtras(eventId: string, organizerId: string | null) {
     // payload. A client/user-scoped enhancement can hydrate this later.
     friends: [] as EventFriendRow[],
     refundPolicy: eventRes.data?.refund_policy ?? null,
+    eventZone: eventRes.data?.tz ?? null,
+    occurrences: scheduleRes.data ?? [],
     organizerEventsHosted: orgEventsRes && "error" in orgEventsRes && orgEventsRes.error
       ? null
       : orgEventsRes?.count ?? null,
@@ -127,6 +134,8 @@ export default async function EventDetailPage({
     lineup,
     friends,
     refundPolicy,
+    eventZone,
+    occurrences,
     soldCount,
     attendeeCount,
     recentSoldCount,
@@ -146,7 +155,8 @@ export default async function EventDetailPage({
     organizerEventsHosted,
   };
 
-  const mobile = mapEventDetail(row, { lineup, friends, refundPolicy, ticketTypes, ...trust });
+  const schedule = formatBuyerSchedule(occurrences, eventZone, row.venue_tz);
+  const mobile = { ...mapEventDetail(row, { lineup, friends, refundPolicy, ticketTypes, ...trust }), schedule };
   const desktop = mapDesktopEventDetail(row, ticketTypes, {
     lineup,
     friends,
@@ -211,7 +221,7 @@ export default async function EventDetailPage({
         fromPriceMinor={row.min_price_cents ?? null}
         ticketTypeCount={ticketTypes.length}
       />
-      <LiveEventShell eventId={row.id} mobile={mobile} desktop={desktop} initialStats={liveStats} />
+      <LiveEventShell eventId={row.id} mobile={mobile} desktop={{ ...desktop, schedule }} initialStats={liveStats} />
     </>
   );
 }
