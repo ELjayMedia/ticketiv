@@ -19,6 +19,7 @@ import {
 } from "@/lib/format";
 import type { MobileEventData } from "./mobile-event";
 import { ArtistLink, FaqSection, OrganizerBadge, PresentedBy, SponsorsSection } from "./event-sections";
+import { ScheduledDates } from "./scheduled-dates";
 
 interface DesktopEventProps {
   event?: DesktopEventData;
@@ -376,8 +377,12 @@ function DesktopMetaGrid({ event }: { event: DesktopEventData }) {
     <Card className={`grid ${gridCls} p-0`}>
       <div className={cellCls}>
         <div className="mb-1.5 flex items-center gap-1.5 text-ink-3"><Icon name="cal" size={14} /><span className="text-label">When</span></div>
-        <div className="text-[15px] font-semibold">{event.dateLabel}</div>
-        <div className="mt-0.5 font-mono text-[11px] text-ink-3">{event.timeLabel}</div>
+        {event.schedule?.length ? <ScheduledDates rows={event.schedule} /> : (
+          <>
+            <div className="text-[15px] font-semibold">{event.dateLabel}</div>
+            <div className="mt-0.5 font-mono text-[11px] text-ink-3">{event.timeLabel}</div>
+          </>
+        )}
       </div>
       <div className={cellCls}>
         <div className="mb-1.5 flex items-center gap-1.5 text-ink-3"><Icon name="pin" size={14} /><span className="text-label">Where</span></div>
