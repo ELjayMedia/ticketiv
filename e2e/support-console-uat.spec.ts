@@ -70,7 +70,11 @@ test("support finds the seeded order and opens ticket recovery without sending",
     await expect(page.getByText(ticketCode, { exact: true })).toBeVisible()
 
     await expect(page.getByRole("button", { name: /^Reissue a ticket/ })).toBeEnabled()
-    await page.getByRole("button", { name: /^Resend tickets/ }).click()
+    const resendToggle = page.getByRole("button", { name: "Resend tickets Email the tickets again", exact: true })
+    await expect(resendToggle).toBeEnabled()
+    await expect(resendToggle).toHaveAttribute("aria-expanded", "false")
+    await resendToggle.click()
+    await expect(resendToggle).toHaveAttribute("aria-expanded", "true")
     const recoveryForm = page.locator("form").filter({ has: page.getByLabel("Reason (saved to the audit log)") })
     await expect(recoveryForm.getByRole("button", { name: "Resend tickets", exact: true })).toBeDisabled()
     await recoveryForm.getByLabel("Reason (saved to the audit log)").fill("Synthetic order recovery verification")
