@@ -6,6 +6,8 @@ import { useFollows } from "@/components/quiet/screens/event-detail/use-follows"
 import * as React from "react";
 import Link from "next/link";
 import { ArtistLink } from "./event-sections";
+import { ScheduledDates } from "./scheduled-dates";
+import type { BuyerScheduleRow } from "@/lib/events/buyer-schedule";
 import { useRouter } from "next/navigation";
 import { InlineTicketPicker, useTicketPicker } from "@/components/quiet/screens/event-detail/ticket-picker";
 import { toggleFavourite } from "@/app/(consumer)/favourites/actions";
@@ -37,6 +39,7 @@ export interface MobileEventData {
   posterUrl: string;
   description: string;
   dateLabel: string;
+  schedule?: BuyerScheduleRow[];
   timeLabel: string;
   /** `slug` links to the public venue page when the venue is listed. */
   venue: { name: string; distanceKm: number; slug?: string | null };
@@ -179,8 +182,12 @@ export function MobileEvent({ event }: MobileEventProps) {
           <div className="grid grid-cols-2 gap-3">
             <Card className="p-3" flat>
               <div className="text-label">When</div>
-              <div className="mt-1 text-[15px] font-semibold">{event.dateLabel}</div>
-              {event.timeLabel && <div className="mt-0.5 font-mono text-[11px] text-ink-3">{event.timeLabel}</div>}
+              {event.schedule?.length ? <ScheduledDates rows={event.schedule} /> : (
+                <>
+                  <div className="mt-1 text-[15px] font-semibold">{event.dateLabel}</div>
+                  {event.timeLabel && <div className="mt-0.5 font-mono text-[11px] text-ink-3">{event.timeLabel}</div>}
+                </>
+              )}
             </Card>
             <Card className="p-3" flat>
               <div className="text-label">Where</div>
