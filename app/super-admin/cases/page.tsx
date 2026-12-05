@@ -3,6 +3,7 @@ import Link from "next/link"
 import { replyToCaseAction, resolveCaseAction } from "@/app/super-admin/console-actions"
 import { Panel, Pill, when } from "@/components/super-admin/console-ui"
 import { CaseReplyForm, ResolveCaseForm } from "@/components/super-admin/CaseForms"
+import { CASE_CONVERSATION_ANCHOR, caseRecoveryHref } from "@/components/super-admin/case-recovery-navigation"
 import { listSavedReplies, matchCaseRecords } from "@/lib/data/admin/console-ops"
 import { requireAdminRole } from "@/lib/super-admin/auth"
 import { cn } from "@/lib/cn"
@@ -108,7 +109,7 @@ export default async function CasesPage({ searchParams }: { searchParams: Promis
           </ul>
         </section>
 
-        <section aria-label="Conversation" className="flex min-w-0 flex-col gap-4 rounded-xl border border-line bg-surface p-4 sm:p-5">
+        <section id={CASE_CONVERSATION_ANCHOR} aria-label="Conversation" className="flex min-w-0 scroll-mt-24 flex-col gap-4 rounded-xl border border-line bg-surface p-4 sm:p-5">
           {summary && selected?.ok ? (
             <>
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -171,7 +172,7 @@ export default async function CasesPage({ searchParams }: { searchParams: Promis
                   </li>
                 ))}
                 {match.orders.map((o) => (
-                  <li key={o.id}>
+                  <li key={o.id} className="flex flex-col gap-2">
                     <Link href={`/super-admin/order/${o.id}`} className="flex justify-between gap-2 rounded-lg border border-line px-3 py-2 hover:border-accent/40 hover:bg-accent-soft/30">
                       <span>
                         <span className="font-semibold text-ink">Order {o.ref}</span>
@@ -179,6 +180,15 @@ export default async function CasesPage({ searchParams }: { searchParams: Promis
                       </span>
                       <span className="text-accent">Order</span>
                     </Link>
+                    {summary && o.status === "paid" ? (
+                      <Link
+                        href={caseRecoveryHref(o.id, { caseId: summary.id, status })}
+                        aria-label={`Open ticket recovery for order ${o.ref}`}
+                        className="w-fit px-3 pb-1 font-semibold text-accent hover:underline"
+                      >
+                        Open ticket recovery
+                      </Link>
+                    ) : null}
                   </li>
                 ))}
               </ul>
