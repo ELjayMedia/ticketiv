@@ -14,9 +14,16 @@ import DashboardCharts from "./dashboard-charts"
 import { requireOrganizerSection } from "@/lib/organizer/access"
 import { FollowersCard } from "@/components/organizer/followers-card"
 import { getOrgFollowerTrend } from "@/lib/data/organizer/followers"
-import { getWorkspaceNextAction } from "../_lib/organizer-next-action"
+import { getWorkspaceNextAction, type JourneyEvent } from "../_lib/organizer-next-action"
 
 export const dynamic = "force-dynamic"
+
+// cancelled_at is in the deployed lifecycle migration but not the generated snapshot.
+type DashboardEvent = JourneyEvent & {
+  title: string
+  status: string
+  starts_at: string | null
+}
 
 export default async function OrgDashboardPage({ params }: { params: Promise<{ orgId: string }> }) {
   const { orgId } = await params
@@ -48,22 +55,16 @@ export default async function OrgDashboardPage({ params }: { params: Promise<{ o
   const [eventsRes, payoutAccountsRes, staffRes, devicesRes] = await Promise.all([
     supabase
       .from("events")
-      .select("id, title, status, starts_at, ends_at, updated_at")
+      .select("id, title, status, starts_at, ends_at, updated_at, cancelled_at, tz, venues(tz), event_dates(starts_at, ends_at)")
       .eq("org_id", orgId)
-      .order("starts_at", { ascending: false }),
+      .order("starts_at", { ascending: false })
+      .returns<DashboardEvent[]>(),
     supabase.from("payout_accounts").select("id", { count: "exact", head: true }).eq("org_id", orgId),
     supabase.from("org_members").select("user_id", { count: "exact", head: true }).eq("org_id", orgId),
     supabase.from("devices").select("id", { count: "exact", head: true }).eq("org_id", orgId),
   ])
 
-  const events = (eventsRes.data ?? []) as Array<{
-    id: string
-    title: string
-    status: string
-    starts_at: string | null
-    ends_at: string | null
-    updated_at: string | null
-  }>
+  const events = eventsRes.data ?? []
   const [kpis, followerTrend] = await Promise.all([getOrgEventKPIs(orgId), getOrgFollowerTrend(orgId)])
   const publishedEvents = events.filter((event) => event.status === "published")
   const recentEvents = events.slice(0, 5)

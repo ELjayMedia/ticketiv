@@ -1,39 +1,64 @@
-import { DEFAULT_EVENT_TIME_ZONE } from "@ticketiv/shared"
+import { eventTimeZone, zonedDayKey } from "@ticketiv/shared"
 
-type JourneyEvent = {
+import { deriveEventLifecycle, EVENT_END_GRACE_MS } from "@/lib/events/lifecycle"
+
+type EventOccurrence = {
+  starts_at?: string | null
+  ends_at?: string | null
+}
+
+export type JourneyEvent = EventOccurrence & {
   id: string
   title?: string | null
   status?: string | null
-  starts_at?: string | null
-  ends_at?: string | null
   updated_at?: string | null
+  cancelled_at?: string | null
+  tz?: string | null
+  venues?: { tz?: string | null } | null
+  event_dates?: EventOccurrence[] | null
 }
-
-const eventDay = new Intl.DateTimeFormat("en", {
-  timeZone: DEFAULT_EVENT_TIME_ZONE,
-  year: "numeric",
-  month: "numeric",
-  day: "numeric",
-})
 
 function timestamp(value?: string | null) {
   return value ? Date.parse(value) : Number.NaN
 }
 
+function occurrenceWindow(row: EventOccurrence) {
+  const start = timestamp(row.starts_at)
+  const end = timestamp(row.ends_at)
+  if (!Number.isFinite(start)) return []
+  return [{ start, end: Number.isFinite(end) && end >= start ? end : start }]
+}
+
 export function getEventNextAction(orgId: string, event: JourneyEvent, now = Date.now()) {
   const root = `/orgs/${orgId}/events/${event.id}`
-  if (event.status === "draft") return { kind: "draft", label: "Continue setup", href: `${root}/edit?step=basics` } as const
-  const start = timestamp(event.starts_at)
-  const end = timestamp(event.ends_at)
-  const ended = Number.isFinite(end) ? end < now : start < now && eventDay.format(start) !== eventDay.format(now)
-  if (event.status === "archived" || ended) return { kind: "results", label: "Review results", href: `${root}?tab=performance` } as const
-  const isToday = Number.isFinite(start) && eventDay.format(start) === eventDay.format(now)
-  const isOngoing = start <= now && end >= now
-  if ((event.status === "published" || event.status === "paused") && (isToday || isOngoing)) {
-    return { kind: "door", label: "Open Door", href: `${root}/door` } as const
+  const overview = { kind: "overview", label: "View event", href: root } as const
+  const occurrences = (event.event_dates ?? []).flatMap(occurrenceWindow)
+  const windows = occurrences.length > 0 ? occurrences : occurrenceWindow(event)
+  const schedule = windows.reduce<{ start: number; end: number } | null>((range, window) =>
+    range ? { start: Math.min(range.start, window.start), end: Math.max(range.end, window.end) } : window, null)
+  const lifecycle = deriveEventLifecycle({
+    status: event.cancelled_at ? "cancelled" : event.status,
+    eventStartsAt: schedule ? new Date(schedule.start).toISOString() : event.starts_at,
+    eventEndsAt: schedule ? new Date(schedule.end).toISOString() : event.ends_at,
+    nowMs: now,
+  })
+  if (lifecycle === "cancelled") return overview
+  if (lifecycle === "draft") return { kind: "draft", label: "Continue setup", href: `${root}/edit?step=basics` } as const
+  if (event.status === "archived" || lifecycle === "ended") {
+    return { kind: "results", label: "Review results", href: `${root}?tab=performance` } as const
+  }
+
+  if ((event.status === "published" || event.status === "paused") && schedule) {
+    const zone = eventTimeZone(event.tz, event.venues?.tz)
+    const today = zonedDayKey(now, zone)
+    const isDoorWindow = windows.some(({ start, end }) =>
+      zonedDayKey(start, zone) === today ||
+      (start <= now && now <= end + (end === schedule.end ? EVENT_END_GRACE_MS : 0)),
+    )
+    if (isDoorWindow) return { kind: "door", label: "Open Door", href: `${root}/door` } as const
   }
   if (event.status === "published") return { kind: "sales", label: "Manage sales", href: `${root}/orders` } as const
-  return { kind: "overview", label: "View event", href: root } as const
+  return overview
 }
 
 export function getWorkspaceNextAction(orgId: string, events: JourneyEvent[], now = Date.now()) {

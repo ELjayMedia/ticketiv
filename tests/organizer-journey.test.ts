@@ -40,6 +40,34 @@ describe("organizer next action", () => {
     expect(getEventNextAction("org", { ...sale, status: "paused" }, now).kind).toBe("overview")
   })
 
+  it("keeps Door on the later occurrence and through final grace, then shows results", () => {
+    const multi = {
+      ...today,
+      starts_at: "2026-12-02T19:00:00Z",
+      ends_at: "2026-12-02T22:00:00Z",
+      event_dates: [
+        { starts_at: "2026-12-05T22:00:00Z", ends_at: "2026-12-06T01:00:00Z" },
+        { starts_at: "2026-12-02T19:00:00Z", ends_at: "2026-12-02T22:00:00Z" },
+      ],
+    }
+    const actionAt = (when: string) => getEventNextAction("org", multi, Date.parse(when)).kind
+    expect(actionAt("2026-12-04T12:00:00Z")).toBe("sales")
+    expect(actionAt("2026-12-05T22:15:00Z")).toBe("door")
+    expect(actionAt("2026-12-06T04:00:00Z")).toBe("door")
+    expect(actionAt("2026-12-06T04:00:00.001Z")).toBe("results")
+    expect(getWorkspaceNextAction("org", [draft, multi], Date.parse("2026-12-06T03:00:00Z")).kind).toBe("door")
+  })
+
+  it("uses the event or venue time zone and never sends a cancelled event to sales or Door", () => {
+    const later = { ...today, starts_at: "2026-12-05T01:00:00Z", ends_at: "2026-12-05T04:00:00Z" }
+    const evening = Date.parse("2026-12-04T23:00:00Z")
+    expect(getEventNextAction("org", { ...later, tz: "UTC" }, evening).kind).toBe("sales")
+    expect(getEventNextAction("org", { ...later, tz: "invalid", venues: { tz: "Africa/Mbabane" } }, evening).kind).toBe("door")
+    expect(getEventNextAction("org", { ...today, cancelled_at: "2026-12-04T09:00:00Z" }, now).kind).toBe("overview")
+    expect(getEventNextAction("org", { ...past, status: "cancelled" }, now).kind).toBe("overview")
+    expect(getEventNextAction("org", { ...past, status: "archived" }, now).kind).toBe("results")
+  })
+
   it("shows one workspace action and prioritizes the live door and latest draft", () => {
     expect(getWorkspaceNextAction("org", [], now).href).toBe("/orgs/org/events/new")
     expect(getWorkspaceNextAction("org", [sale, draft, today], now).kind).toBe("door")
