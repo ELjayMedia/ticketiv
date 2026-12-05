@@ -273,6 +273,16 @@ test.describe("organizer draft creation and publish guard", () => {
     await page.context().clearCookies()
     await page.goto(`/events/${slug}`)
     await expect(page.getByRole("heading", { name: DRAFT_TITLE, exact: true }).first()).toBeVisible()
+    const schedule = page.getByRole("list", { name: "Scheduled dates", exact: true })
+    await expect(schedule.getByRole("listitem")).toHaveCount(2)
+    for (const [index, date] of dates.entries()) {
+      await expect(schedule.locator("time").nth(index)).toHaveAttribute("datetime", date.starts_at)
+    }
+    const previousViewport = page.viewportSize()
+    if (!previousViewport) throw new Error("Desktop viewport is not configured")
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(schedule.getByRole("listitem")).toHaveCount(2)
+    await page.setViewportSize(previousViewport)
     await page.getByRole("button", { name: /continue|get tickets/i }).last().click()
     const picker = page.getByRole("dialog", { name: "Tickets" })
     await expect(picker.getByText(freeType, { exact: true })).toBeVisible()
