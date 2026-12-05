@@ -14,6 +14,7 @@ import DashboardCharts from "./dashboard-charts"
 import { requireOrganizerSection } from "@/lib/organizer/access"
 import { FollowersCard } from "@/components/organizer/followers-card"
 import { getOrgFollowerTrend } from "@/lib/data/organizer/followers"
+import { getWorkspaceNextAction } from "../_lib/organizer-next-action"
 
 export const dynamic = "force-dynamic"
 
@@ -47,7 +48,7 @@ export default async function OrgDashboardPage({ params }: { params: Promise<{ o
   const [eventsRes, payoutAccountsRes, staffRes, devicesRes] = await Promise.all([
     supabase
       .from("events")
-      .select("id, title, status, starts_at")
+      .select("id, title, status, starts_at, ends_at, updated_at")
       .eq("org_id", orgId)
       .order("starts_at", { ascending: false }),
     supabase.from("payout_accounts").select("id", { count: "exact", head: true }).eq("org_id", orgId),
@@ -60,10 +61,13 @@ export default async function OrgDashboardPage({ params }: { params: Promise<{ o
     title: string
     status: string
     starts_at: string | null
+    ends_at: string | null
+    updated_at: string | null
   }>
   const [kpis, followerTrend] = await Promise.all([getOrgEventKPIs(orgId), getOrgFollowerTrend(orgId)])
   const publishedEvents = events.filter((event) => event.status === "published")
   const recentEvents = events.slice(0, 5)
+  const nextAction = canOpenEvents && caps.manage ? getWorkspaceNextAction(orgId, events) : null
 
   let financeSummaryGrossCents: number | null = null
   if (caps.payouts) {
@@ -163,17 +167,22 @@ export default async function OrgDashboardPage({ params }: { params: Promise<{ o
               </Chip>
             </div>
             <p className="text-[13px] text-ink-3">
-              {events.length > 0 ? "Welcome back. Here's your event overview." : "Let's get your first event live."}
+              {nextAction?.eventTitle ? `Up next: ${nextAction.eventTitle}` : events.length > 0 ? "Welcome back. Here's your event overview." : "Let's get your first event live."}
             </p>
           </div>
           <div className="flex w-full flex-wrap gap-2 sm:w-auto">
-            {caps.payouts && (
+            {caps.payouts && !nextAction && (
               <Link href={`/orgs/${orgId}/finance`} className="inline-flex items-center gap-1.5 rounded-[var(--radius)] border border-line-2 px-4 py-2.5 text-sm font-semibold text-ink hover:bg-bg">
                 <Icon name="wallet" size={14} /> Finance
               </Link>
             )}
-            {caps.manage && (
-              <Link href={`/orgs/${orgId}/events/new`} className="inline-flex items-center gap-1.5 rounded-[var(--radius)] border border-ink bg-ink px-4 py-2.5 text-sm font-semibold text-surface hover:bg-ink-2">
+            {nextAction && (
+              <Link href={nextAction.href} className="inline-flex items-center gap-1.5 rounded-[var(--radius)] border border-ink bg-ink px-4 py-2.5 text-sm font-semibold text-surface hover:bg-ink-2">
+                <Icon name={nextAction.kind === "new" ? "plus" : "arrowR"} size={14} /> {nextAction.label}
+              </Link>
+            )}
+            {nextAction && nextAction.kind !== "new" && (
+              <Link href={`/orgs/${orgId}/events/new`} className="inline-flex items-center gap-1.5 rounded-[var(--radius)] border border-line-2 px-4 py-2.5 text-sm font-semibold text-ink hover:bg-bg">
                 <Icon name="plus" size={14} /> New event
               </Link>
             )}
@@ -181,9 +190,9 @@ export default async function OrgDashboardPage({ params }: { params: Promise<{ o
         </div>
 
         {workspaceLinks.length > 0 && (
-          <section className="flex flex-col gap-3">
-            <h2 className="text-h2">Workspace</h2>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <details className="rounded-md border border-line bg-surface px-4 py-3">
+            <summary className="cursor-pointer text-sm font-semibold">Workspace tools</summary>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {workspaceLinks.map((item) => (
                 <Link key={item.href} href={item.href} className="block">
                   <Card className="h-full transition-colors hover:border-line-2">
@@ -200,13 +209,15 @@ export default async function OrgDashboardPage({ params }: { params: Promise<{ o
                 </Link>
               ))}
             </div>
-          </section>
+          </details>
         )}
 
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           <Metric label="Revenue" value={grossCents !== null ? `SZL ${(grossCents / 100).toLocaleString("en-SZ", { minimumFractionDigits: 2 })}` : "—"} icon="wallet" />
           <Metric label="Tickets sold" value={totalTicketsSold.toLocaleString()} icon="ticket" />
           <Metric label="Events" value={events.length.toLocaleString()} icon="cal" />
+          <Metric label="Active events" value={publishedEvents.length.toString()} icon="cal" />
+          <Metric label="Checked in" value={totalCheckedIn.toLocaleString()} icon="check" />
           <Metric label="Avg. ticket" value={avgTicketCents !== null ? `SZL ${(avgTicketCents / 100).toLocaleString("en-SZ", { minimumFractionDigits: 2 })}` : "—"} icon="trending" />
         </div>
 
@@ -219,15 +230,6 @@ export default async function OrgDashboardPage({ params }: { params: Promise<{ o
               <Chip size="sm" variant="muted">Setup</Chip>
             </div>
             <OnboardingChecklist orgId={orgId} steps={setupSteps} />
-          </div>
-        )}
-
-        {events.length > 0 && (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <Metric label="Active events" value={publishedEvents.length.toString()} icon="cal" />
-            <Metric label="Tickets sold" value={totalTicketsSold.toLocaleString()} icon="ticket" />
-            <Metric label="Gross sales" value={grossCents !== null ? `SZL ${(grossCents / 100).toLocaleString("en-SZ", { minimumFractionDigits: 2 })}` : "—"} icon="wallet" />
-            <Metric label="Checked in" value={totalCheckedIn.toLocaleString()} icon="check" />
           </div>
         )}
 
@@ -272,11 +274,7 @@ export default async function OrgDashboardPage({ params }: { params: Promise<{ o
                   {caps.manage ? "Create your first event to start selling tickets." : "An owner or admin needs to create the workspace's first event."}
                 </p>
               </div>
-              {caps.manage && (
-                <Link href={`/orgs/${orgId}/events/new`} className="inline-flex items-center gap-1.5 rounded-[var(--radius)] border border-ink bg-ink px-4 py-2.5 text-sm font-semibold text-surface hover:bg-ink-2">
-                  <Icon name="plus" size={14} /> Create event
-                </Link>
-              )}
+
             </CardBody>
           </Card>
         )}

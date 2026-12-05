@@ -21,34 +21,35 @@ type ReadinessState = {
   checks: ReadinessCheck[]
 }
 
-export function PublishStep({ event, onSaving }: { event: any; onSaving: () => void }) {
+export function PublishStep({ event, orgId, onSaving }: { event: any; orgId: string; onSaving: () => void }) {
   const [currentEvent, setCurrentEvent] = useState(event)
   const [readiness, setReadiness] = useState<ReadinessState | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
 
+  const eventId = event.id
   useEffect(() => {
-    loadPublishState()
-  }, [event?.id])
+    let cancelled = false
 
-  async function loadPublishState() {
-    setLoading(true)
-    setError("")
-
-    try {
-      const response = await fetch(`/api/events/${event.id}/publish`, { cache: "no-store" })
-      const payload = await response.json().catch(() => ({}))
-      if (!response.ok) throw new Error(payload.error || "Failed to load publish state")
-      setCurrentEvent(payload.event)
-      setReadiness(payload.readiness)
-    } catch (loadError: any) {
-      console.error("[event-wizard] Error loading publish state:", loadError)
-      setError(loadError?.message || "Failed to load publish state")
-    } finally {
-      setLoading(false)
+    async function loadPublishState() {
+      try {
+        const response = await fetch(`/api/events/${eventId}/publish`, { cache: "no-store" })
+        const payload = await response.json().catch(() => ({}))
+        if (!response.ok) throw new Error(payload.error || "Failed to load publish state")
+        if (cancelled) return
+        setCurrentEvent(payload.event)
+        setReadiness(payload.readiness)
+      } catch (loadError) {
+        if (!cancelled) setError(loadError instanceof Error ? loadError.message : "Failed to load publish state")
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
     }
-  }
+
+    void loadPublishState()
+    return () => { cancelled = true }
+  }, [eventId])
 
   async function togglePublish() {
     try {
@@ -81,8 +82,7 @@ export function PublishStep({ event, onSaving }: { event: any; onSaving: () => v
   const published = currentEvent?.status === "published"
   const ready = Boolean(readiness?.ready)
   const blockers = (readiness?.checks ?? []).filter((check) => !check.recommended && !check.complete)
-  const firstBlocker = blockers[0]
-  const firstBlockerHref = firstBlocker?.step ? `?step=${firstBlocker.step}` : null
+  const firstFix = blockers.map((item) => getReadinessAction(item, orgId, event.id)).find(Boolean)
 
   return (
     <div className="space-y-5">
@@ -140,12 +140,12 @@ export function PublishStep({ event, onSaving }: { event: any; onSaving: () => v
               <p className="mt-1 text-sm text-ink-3">
                 Use the Fix actions in the readiness checklist. They open the exact wizard step or workspace screen needed.
               </p>
-              {firstBlocker && firstBlockerHref ? (
+              {firstFix ? (
                 <Link
-                  href={firstBlockerHref}
+                  href={firstFix.href}
                   className="mt-3 inline-flex items-center gap-1.5 rounded-md border border-warning/30 px-3 py-2 text-sm font-medium text-warning transition-colors hover:bg-warning/10"
                 >
-                  Fix {firstBlocker.label.toLowerCase()}
+                  {firstFix.label}
                   <Icon name="arrowR" className="h-4 w-4" />
                 </Link>
               ) : null}

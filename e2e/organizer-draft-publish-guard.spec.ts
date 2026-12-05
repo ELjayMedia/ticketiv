@@ -93,7 +93,7 @@ test.describe("organizer draft creation and publish guard", () => {
 
     await expect(page.getByRole("heading", { name: "Create event" })).toBeVisible()
     await page.getByLabel("Event name").fill(DRAFT_TITLE)
-    await page.getByRole("button", { name: /Continue to Basics/i }).click()
+    await page.getByRole("button", { name: /Continue to Details/i }).click()
 
     await page.waitForURL((url) =>
       url.pathname.startsWith(`/orgs/${UAT_ORGS.alpha}/events/`) &&
@@ -123,7 +123,19 @@ test.describe("organizer draft creation and publish guard", () => {
     })
     expect(created?.visibility).not.toBe("public")
 
-    await page.goto(`/orgs/${UAT_ORGS.alpha}/events/${draftEventId}/edit?step=publish`)
+    // The simplified route is real navigation, not a change to the publish gate.
+    const setupNav = page.getByRole("navigation", { name: "Event setup steps" })
+    await expect(setupNav.getByRole("button")).toHaveCount(3)
+    await expect(setupNav.getByRole("button", { name: /Details/ })).toHaveAttribute("aria-current", "step")
+    await expect(page.getByRole("region", { name: "Event dates" })).toBeVisible()
+    await expect(page.getByRole("region", { name: "Event venue" })).toBeVisible()
+
+    await page.getByRole("button", { name: "Continue to tickets" }).click()
+    await expect(page).toHaveURL(/step=tickets$/)
+    await expect(setupNav.getByRole("button", { name: /Tickets/ })).toHaveAttribute("aria-current", "step")
+    await page.getByRole("button", { name: "Review & publish", exact: true }).click()
+    await expect(page).toHaveURL(/step=publish$/)
+    await expect(setupNav.getByRole("button", { name: /Review & publish/ })).toHaveAttribute("aria-current", "step")
     await expect(page.getByRole("heading", { name: "Publish event" })).toBeVisible()
     await expect(page.getByText("Draft", { exact: true }).first()).toBeVisible()
     await expect(page.getByText(/required left$/i)).toBeVisible()
