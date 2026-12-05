@@ -10,7 +10,7 @@ import { DuplicateEventButton } from "../_components/duplicate-event-button"
 import { EventStatusBar } from "./_components/event-status-bar"
 import { createServerSupabaseClient } from "@/lib/supabase-server"
 import { requireEventManager } from "@/lib/organizer/access"
-import { getEventNextAction } from "../../_lib/organizer-next-action"
+import { getEventNextAction, type JourneyEvent } from "../../_lib/organizer-next-action"
 
 export const dynamic = "force-dynamic"
 
@@ -24,10 +24,14 @@ interface EventDetailPageProps {
 export default async function EventDetailPage({ params }: EventDetailPageProps) {
   const { orgId, eventId } = await params
   const access = await requireEventManager(orgId, eventId)
-  const { event } = await requireOrganizerEventManager(
+  const { event } = await requireOrganizerEventManager<JourneyEvent & {
+    org_id: string
+    description: string | null
+    cover_image_url: string | null
+  }>(
     orgId,
     eventId,
-    "id, title, starts_at, ends_at, status, cover_image_url, description, org_id",
+    "id, title, starts_at, ends_at, status, cover_image_url, description, org_id, cancelled_at, tz, venues(tz), event_dates(starts_at, ends_at)",
   )
   // Pause / cancel / archive: owners, admins and platform admins (was on the
   // retired Operations page).
