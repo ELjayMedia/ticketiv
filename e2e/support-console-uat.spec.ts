@@ -19,7 +19,8 @@ test("support finds the seeded order and opens ticket recovery without sending",
   const ticketId = randomUUID()
   const orderPath = `/super-admin/order/${orderId}`
   const buyerEmail = `uat-support-buyer-${orderId}@uat.ticketiv.invalid`
-  const ticketCode = `UAT-SUPPORT-${ticketId}`
+  // The database canonicalizes ticket codes to uppercase on insert.
+  const ticketCode = `UAT-SUPPORT-${ticketId.toUpperCase()}`
   const password = `Tiv-${randomBytes(24).toString("base64url")}!9a`
   const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true })
   if (error || !data.user?.id) throw new Error("Unable to provision a synthetic UAT support user.")
@@ -50,9 +51,9 @@ test("support finds the seeded order and opens ticket recovery without sending",
     await page.getByRole("button", { name: /^Log in$/ }).click()
     await expect(page).toHaveURL(`${base}/super-admin`, { timeout: 30_000 })
 
-    const fixture = await admin.from("order_items").select("order_id,status").eq("id", ticketId).single()
+    const fixture = await admin.from("order_items").select("order_id,status,ticket_code").eq("id", ticketId).single()
     expect(fixture.error, "Run-owned ticket must exist before browser search.").toBeNull()
-    expect(fixture.data).toEqual({ order_id: orderId, status: "issued" })
+    expect(fixture.data).toEqual({ order_id: orderId, status: "issued", ticket_code: ticketCode })
 
     await page.goto("/super-admin/search")
     const search = page.getByRole("search").filter({ has: page.locator("#admin-search") })
