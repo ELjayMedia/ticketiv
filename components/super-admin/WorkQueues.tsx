@@ -5,15 +5,18 @@ import { Dot, when } from "@/components/super-admin/console-ui"
 import { TakeItemForm } from "@/components/super-admin/QueueForms"
 import type { WorkQueues as WorkQueuesData } from "@/lib/data/admin/console-ops"
 import { cn } from "@/lib/cn"
-import { QUEUES, type QueueKey } from "@/lib/super-admin/console"
+import { queueMatchesTeam, type QueueTeam, type QueueView } from "@/components/super-admin/home-queue-view"
+import { QUEUES } from "@/lib/super-admin/console"
 
 /** Home: everything that needs a person, so nobody has to go looking through tables. */
-export function WorkQueues({ data, active, canTake }: { data: WorkQueuesData; active: QueueKey | "all" | "mine"; canTake: boolean }) {
+export function WorkQueues({ data, active, team, canTake }: { data: WorkQueuesData; active: QueueView; team?: QueueTeam; canTake: boolean }) {
   const total = data.items.length
   const mine = data.items.filter((item) => item.claimedByMe).length
-  const items = data.items.filter((item) => (active === "all" ? true : active === "mine" ? item.claimedByMe : item.queue === active))
+  const teamItems = team ? data.items.filter((item) => queueMatchesTeam(item.queue, team)) : []
+  const items = active === "all" ? data.items : active === "team" ? teamItems : data.items.filter((item) => active === "mine" ? item.claimedByMe : item.queue === active)
 
-  const tabs: Array<{ key: QueueKey | "all" | "mine"; label: string; count: number }> = [
+  const tabs: Array<{ key: QueueView; label: string; count: number }> = [
+    ...(team ? [{ key: "team" as const, label: team, count: teamItems.length }] : []),
     { key: "all", label: "All", count: total },
     { key: "mine", label: "Mine", count: mine },
     ...QUEUES.map((q) => ({ key: q.key, label: q.label, count: data.counts[q.key] })),
@@ -25,13 +28,13 @@ export function WorkQueues({ data, active, canTake }: { data: WorkQueuesData; ac
         <h2 id="queues-title" className="text-[15px] font-semibold text-ink">
           Work queue
         </h2>
-        <p className="text-[13px] text-ink-3">Problems come to you here, so nobody has to go looking through tables. Take one so two people don&apos;t work it.</p>
+        <p className="text-[13px] text-ink-3">{canTake ? "Take an item so two people don’t work it." : "Review current issues without changing ownership."}</p>
       </div>
       <nav aria-label="Queues" className="flex flex-wrap gap-2 px-5 py-4">
         {tabs.map((tab) => (
           <Link
             key={tab.key}
-            href={tab.key === "all" ? "/super-admin" : `/super-admin?queue=${tab.key}`}
+            href={`/super-admin?queue=${tab.key}`}
             aria-current={active === tab.key ? "page" : undefined}
             className={cn(
               "inline-flex min-h-[36px] items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium",
@@ -66,7 +69,7 @@ export function WorkQueues({ data, active, canTake }: { data: WorkQueuesData; ac
           ))}
         </ul>
       ) : (
-        <p className="border-t border-line px-5 py-8 text-center text-sm text-ink-3">{active === "mine" ? "You haven't taken anything." : "Nothing in this queue."}</p>
+        <p className="border-t border-line px-5 py-8 text-center text-sm text-ink-3">{active === "mine" ? "You haven't taken anything." : active === "team" ? "Nothing for your team. See All for other items." : "Nothing in this queue."}</p>
       )}
     </section>
   )
