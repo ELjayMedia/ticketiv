@@ -1,81 +1,87 @@
-import { randomUUID } from "node:crypto"
+import { randomBytes, randomUUID } from "node:crypto"
 
 import { expect, test } from "./support/fixtures"
 import type { SupabaseClient } from "@supabase/supabase-js"
 
 import {
-  UAT_ORGS,
-  UAT_PERSONAS,
   createUatAdmin,
-  provisionUatLogin,
   readAuthenticatedUatConfig,
-  seedUatFixtures,
   signInUatPersona,
-  teardownUatFixtures,
 } from "./support/uat-auth"
 
-// TICK-334 — prove the launch-critical organizer entry path without ever
-// publishing into the shared production-backed Supabase project.
-//
-// The browser creates one uniquely named private draft through Ticketiv's real
-// organizer UI, opens the Publish step, and proves both the disabled UI and the
-// server route refuse publication while required readiness checks are missing.
-// The exact draft is deleted before the fixed UAT fixture teardown runs.
-
+// Exercise the actual organizer publish and buyer routes, in a new workspace
+// whose only member is the run-owned synthetic organizer. No checkout.
 const config = readAuthenticatedUatConfig()
-const OWNER = UAT_PERSONAS.owner
-const DRAFT_TITLE = `E2E TICK-334 draft ${randomUUID()}`
+const runId = randomUUID()
+const orgId = randomUUID()
+const venueId = randomUUID()
+const email = `tick410-publish-${runId}@uat.ticketiv.invalid`
+const password = `Tiv-${randomBytes(24).toString("base64url")}!9a`
+const DRAFT_TITLE = `E2E TICK-334 draft ${runId}`
 
 let admin: SupabaseClient | null = null
-let login: Awaited<ReturnType<typeof provisionUatLogin>> | null = null
+let userId: string | null = null
+let orgCreated = false
 let draftEventId: string | null = null
-let seeded = false
 
 function shouldRun(projectName: string) {
   return config.ready && projectName === "desktop-chromium"
 }
 
-async function cleanupDraft() {
-  if (!admin) return
+async function cleanupSyntheticWorkspace(client: SupabaseClient) {
+  const failures: string[] = []
+  async function remove(label: string, operation: PromiseLike<{ error: { message: string } | null }>) {
+    const { error } = await operation
+    if (error) failures.push(`${label}: ${error.message}`)
+  }
 
-  let query = admin
-    .from("events")
-    .delete()
-    .eq("org_id", UAT_ORGS.alpha)
-    .eq("title", DRAFT_TITLE)
-
-  if (draftEventId) query = query.eq("id", draftEventId)
-
-  const [removed, notices] = await Promise.all([
-    query,
-    draftEventId
-      ? admin.from("notifications").delete().like("dedupe_key", `event_published:${draftEventId}:%`)
-      : Promise.resolve({ error: null }),
-  ])
-  if (removed.error) throw new Error(`Unable to remove organizer E2E event: ${removed.error.message}`)
-  if (notices.error) throw new Error(`Unable to remove synthetic organizer notices: ${notices.error.message}`)
+  if (orgCreated) {
+    let event = client.from("events").delete().eq("org_id", orgId).eq("title", DRAFT_TITLE)
+    if (draftEventId) event = event.eq("id", draftEventId)
+    await remove("event", event)
+    await remove("venue", client.from("venues").delete().eq("org_id", orgId).eq("id", venueId))
+    await remove("membership", client.from("org_members").delete().eq("org_id", orgId))
+    await remove("workspace", client.from("organizations").delete().eq("id", orgId))
+  }
+  if (userId) {
+    await remove("notices", client.from("notifications").delete().eq("user_id", userId))
+    await remove("profile", client.from("profiles").delete().eq("user_id", userId))
+    await remove("login", client.auth.admin.deleteUser(userId))
+  }
+  if (failures.length) throw new Error(`Unable to clean up organizer UAT fixture: ${failures.join("; ")}`)
 }
 
 test.describe("organizer draft creation and publish guard", () => {
   test.describe.configure({ mode: "serial" })
-
   test.beforeAll(async ({}, workerInfo) => {
     if (!shouldRun(workerInfo.project.name)) return
 
     admin = createUatAdmin(config)
-    await seedUatFixtures(admin)
-    seeded = true
-    login = await provisionUatLogin(admin, OWNER)
+    const login = await admin.auth.admin.createUser({
+      email, password, email_confirm: true, user_metadata: { first_name: "E2E", last_name: "Organizer" },
+    })
+    if (login.error || !login.data.user?.id) throw new Error("Unable to create synthetic organizer login")
+    userId = login.data.user.id
+    if (login.data.user.email !== email) throw new Error("Unexpected synthetic organizer email")
+
+    const org = await admin.from("organizations").insert({
+      id: orgId, name: `E2E Publish ${runId}`, slug: `e2e-publish-${runId}`, default_currency: "ZAR",
+    })
+    expect(org.error, org.error?.message).toBeNull()
+    orgCreated = true
+    const member = await admin.from("org_members").insert({
+      org_id: orgId, user_id: userId, role: "organizer_owner",
+    })
+    expect(member.error, member.error?.message).toBeNull()
+    const venue = await admin.from("venues").insert({
+      id: venueId, org_id: orgId, name: `E2E Venue ${runId}`, slug: `e2e-venue-${runId}`,
+      city: "Mbabane", tz: "Africa/Mbabane",
+    })
+    expect(venue.error, venue.error?.message).toBeNull()
   })
 
   test.afterAll(async ({}, workerInfo) => {
-    if (!shouldRun(workerInfo.project.name) || !admin || !seeded) return
-
-    try {
-      await cleanupDraft()
-    } finally {
-      await teardownUatFixtures(admin)
-    }
+    if (shouldRun(workerInfo.project.name) && admin) await cleanupSyntheticWorkspace(admin)
   })
 
   test("owner cannot publish an incomplete draft, then publishes a complete free event", async ({ page }, testInfo) => {
@@ -85,15 +91,15 @@ test.describe("organizer draft creation and publish guard", () => {
       "Organizer UAT requires E2E_STRICT=1, E2E_ALLOW_ISOLATED_UAT=1 and allow-listed TEST_SUPABASE_* env; runs on desktop only.",
     )
 
-    if (!login || !admin || !config.baseUrl) {
+    if (!userId || !admin || !config.baseUrl) {
       throw new Error("Organizer UAT setup did not initialize.")
     }
 
-    const newEventPath = `/orgs/${UAT_ORGS.alpha}/events/new`
+    const newEventPath = `/orgs/${orgId}/events/new`
     await signInUatPersona({
       page,
-      email: login.email,
-      password: login.password,
+      email,
+      password,
       baseUrl: config.baseUrl,
       nextPath: newEventPath,
     })
@@ -103,13 +109,13 @@ test.describe("organizer draft creation and publish guard", () => {
     await page.getByRole("button", { name: /Continue to Details/i }).click()
 
     await page.waitForURL((url) =>
-      url.pathname.startsWith(`/orgs/${UAT_ORGS.alpha}/events/`) &&
+      url.pathname.startsWith(`/orgs/${orgId}/events/`) &&
       url.pathname.endsWith("/edit") &&
       url.searchParams.get("step") === "basics",
     )
 
     const match = new URL(page.url()).pathname.match(
-      new RegExp(`^/orgs/${UAT_ORGS.alpha}/events/([0-9a-f-]+)/edit$`, "i"),
+      new RegExp(`^/orgs/${orgId}/events/([0-9a-f-]+)/edit$`, "i"),
     )
     expect(match, "draft creation should redirect to the event editor").not.toBeNull()
     draftEventId = match?.[1] ?? null
@@ -124,7 +130,7 @@ test.describe("organizer draft creation and publish guard", () => {
     expect(createdError, createdError?.message).toBeNull()
     expect(created).toMatchObject({
       id: draftEventId,
-      org_id: UAT_ORGS.alpha,
+      org_id: orgId,
       title: DRAFT_TITLE,
       status: "draft",
     })
@@ -181,7 +187,7 @@ test.describe("organizer draft creation and publish guard", () => {
     expect(after?.published_at).toBeNull()
 
     // Resume the same private draft from its existing overview.
-    const draftPath = `/orgs/${UAT_ORGS.alpha}/events/${draftEventId}`
+    const draftPath = `/orgs/${orgId}/events/${draftEventId}`
     await page.goto(draftPath)
     await page.getByRole("link", { name: "Continue setup", exact: true }).click()
     await expect(page).toHaveURL(`${config.baseUrl}${draftPath}/edit?step=basics`)
@@ -203,24 +209,13 @@ test.describe("organizer draft creation and publish guard", () => {
     await expect(money).toHaveCount(1)
     await expect(workspace.getByRole("link", { name: "Payouts", exact: true })).toHaveCount(0)
     await money.click()
-    await expect(page).toHaveURL(`${config.baseUrl}/orgs/${UAT_ORGS.alpha}/finance`)
+    await expect(page).toHaveURL(`${config.baseUrl}/orgs/${orgId}/finance`)
     await page.getByRole("link", { name: "Payouts", exact: true }).click()
-    await expect(page).toHaveURL(`${config.baseUrl}/orgs/${UAT_ORGS.alpha}/payouts`)
+    await expect(page).toHaveURL(`${config.baseUrl}/orgs/${orgId}/payouts`)
     await expect(money).toHaveAttribute("aria-current", "page")
 
     // Complete only this run's draft. The existing UAT workflow supplies
     // its sandbox publish prerequisite; this test never opens checkout.
-    const venue = await admin.from("venues").select("id").eq("org_id", UAT_ORGS.alpha)
-      .limit(1).single()
-    expect(venue.error, venue.error?.message).toBeNull()
-    if (!venue.data) throw new Error("Synthetic venue is missing")
-    const members = await admin.from("org_members").select("user_id").eq("org_id", UAT_ORGS.alpha)
-      .in("role", ["organizer_owner", "organizer_admin", "organizer", "admin"])
-    expect(members.error, members.error?.message).toBeNull()
-    const syntheticIds = new Set<string>(Object.values(UAT_PERSONAS).map(({ id }) => id))
-    expect(members.data?.every(({ user_id }) => syntheticIds.has(user_id)),
-      "Publishing must not generate notifications for non-test members").toBe(true)
-
     const day = 24 * 60 * 60 * 1000
     const now = Date.now()
     const dates = [14, 16].map((offset) => ({
@@ -232,12 +227,12 @@ test.describe("organizer draft creation and publish guard", () => {
     const setup = await admin.from("events").update({
       slug,
       category: "music",
-      venue_id: venue.data.id,
+      venue_id: venueId,
       starts_at: dates[0].starts_at,
       ends_at: dates[1].ends_at,
       cover_image_url: `${config.baseUrl}/favicon.ico`,
       confirmation_message: "Synthetic UAT event. No payments.",
-    }).eq("id", draftEventId).eq("org_id", UAT_ORGS.alpha).select("id").single()
+    }).eq("id", draftEventId).eq("org_id", orgId).select("id").single()
     expect(setup.error, setup.error?.message).toBeNull()
     const occurrenceResult = await admin.from("event_dates").insert(dates)
     expect(occurrenceResult.error, occurrenceResult.error?.message).toBeNull()
@@ -256,6 +251,12 @@ test.describe("organizer draft creation and publish guard", () => {
     await page.goto(`${draftPath}/edit?step=publish`)
     const publishButton = page.getByRole("button", { name: "Publish event", exact: true })
     await expect(publishButton).toBeEnabled()
+    // Keep this adjacent to the publishing write. An unexpected recipient
+    // stops the test even if it appears to be another synthetic account.
+    const members = await admin.from("org_members").select("user_id,role").eq("org_id", orgId)
+    expect(members.error, members.error?.message).toBeNull()
+    expect(members.data, "Only this run's organizer may receive publication notices")
+      .toEqual([{ user_id: userId, role: "organizer_owner" }])
     const publishedResponse = page.waitForResponse((response) =>
       new URL(response.url()).pathname === `/api/events/${draftEventId}/publish` &&
       response.request().method() === "PUT")
@@ -282,11 +283,14 @@ test.describe("organizer draft creation and publish guard", () => {
     if (!previousViewport) throw new Error("Desktop viewport is not configured")
     await page.setViewportSize({ width: 390, height: 844 })
     await expect(schedule.getByRole("listitem")).toHaveCount(2)
+    for (const [index, date] of dates.entries()) {
+      await expect(schedule.locator("time").nth(index)).toHaveAttribute("datetime", date.starts_at)
+    }
     await page.setViewportSize(previousViewport)
     await page.getByRole("button", { name: /continue|get tickets/i }).last().click()
     const picker = page.getByRole("dialog", { name: "Tickets" })
     await expect(picker.getByText(freeType, { exact: true })).toBeVisible()
-    await expect(picker.getByText(/^(?:Free|R\\s*0(?:[.,]00)?)$/i).first()).toBeVisible()
+    await expect(picker.getByText(/^(?:Free|R\s*0(?:[.,]00)?)$/i).first()).toBeVisible()
   })
 })
 
