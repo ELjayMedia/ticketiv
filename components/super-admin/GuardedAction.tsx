@@ -33,6 +33,7 @@ interface GuardedActionProps {
   /** When set, the action is shown but can't be used (role gate). */
   lockedReason?: string
   tag?: string
+  initiallyOpen?: boolean
 }
 
 /**
@@ -50,8 +51,9 @@ export function GuardedAction({
   requiresReason = true,
   lockedReason,
   tag,
+  initiallyOpen = false,
 }: GuardedActionProps) {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(() => initiallyOpen && !lockedReason)
   const [reason, setReason] = useState("")
   const [state, formAction, pending] = useActionState(async (prev: ConsoleActionResult, formData: FormData) => {
     const result = await action(prev, formData)
