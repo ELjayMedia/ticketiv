@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache"
 import { redirect } from "next/navigation"
 
 import { deliverTicketsForOrder } from "@/lib/notifications/ticket-delivery"
+import { isTicketTokenConfigured } from "@/lib/ticket-tokens"
 import { initiateRefund } from "@/lib/payments/refunds"
 import { looksLikeSecret } from "@/lib/payments/provider-readiness-checklist"
 import { isCheckoutProvider } from "@/lib/payments/providers/catalog"
@@ -120,7 +121,11 @@ export async function resendTicketsAction(_prev: ConsoleActionResult, formData: 
   const toEmail = rawTo ? normalizeEmail(rawTo) : null
   if (rawTo && !toEmail) return fail("That email address doesn't look right.")
 
-  const outcome = describeDelivery(await deliverTicketsForOrder(orderId, { force: true, toEmail }))
+  // An email recipient may not have the buyer's session. Do not fall back
+  // to a buyer-only ticket page from this support action.
+  const outcome = isTicketTokenConfigured()
+    ? describeDelivery(await deliverTicketsForOrder(orderId, { force: true, toEmail }))
+    : { ok: false, text: "No email was sent. Secure ticket links are not configured. Ask an administrator to check ticket link signing." }
   await audit(g.admin, g.context.user.id, {
     action: "resend_tickets",
     table: "orders",
