@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
+import type { TicketPickerData } from "@/app/(focused)/events/[id]/actions"
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -82,19 +83,23 @@ function increase(name: string) {
   return button
 }
 
+const ticketTypes: TicketPickerData["ticketTypes"] = [
+  { id: GA, name: "General", priceMinor: 10000, currency: "SZL", remaining: 100, perUserLimit: null, perOrderLimit: 2, salesStatus: "on_sale" },
+  { id: VIP, name: "VIP", priceMinor: 30000, currency: "SZL", remaining: 1, perUserLimit: null, perOrderLimit: null, salesStatus: "on_sale" },
+  { id: PAUSED, name: "Early bird", priceMinor: 5000, currency: "SZL", remaining: 10, perUserLimit: null, perOrderLimit: null, salesStatus: "paused" },
+]
+
+function mockAvailability(dayByTicketType: TicketPickerData["dayByTicketType"] = {}) {
+  actions.loadTicketPickerAction.mockResolvedValue({ ticketTypes, dayByTicketType } satisfies TicketPickerData)
+}
+
 beforeEach(() => {
   nav.search = ""
   nav.replace.mockReset()
   actions.loadTicketPickerAction.mockReset()
   actions.createSeatHoldAction.mockReset()
   actions.createSeatHoldAction.mockResolvedValue(undefined)
-  actions.loadTicketPickerAction.mockResolvedValue({
-    ticketTypes: [
-      { id: GA, name: "General", priceMinor: 10000, currency: "SZL", remaining: 100, perUserLimit: null, perOrderLimit: 2, salesStatus: "on_sale" },
-      { id: VIP, name: "VIP", priceMinor: 30000, currency: "SZL", remaining: 1, perUserLimit: null, perOrderLimit: null, salesStatus: "on_sale" },
-      { id: PAUSED, name: "Early bird", priceMinor: 5000, currency: "SZL", remaining: 10, perUserLimit: null, perOrderLimit: null, salesStatus: "paused" },
-    ],
-  })
+  mockAvailability()
 })
 
 afterEach(() => {
@@ -133,6 +138,30 @@ describe("TicketPicker", () => {
     await mount(VIP)
     await act(async () => (document.getElementById("open") as HTMLButtonElement).click())
     expect(cartValue()).toBe(`${VIP}:1`)
+  })
+
+  const friday = { id: "friday", label: "Fri 6 Feb", startsAt: "2026-02-06T16:00:00+02:00" }
+
+  it("shows and preselects the general ticket the buyer tapped on a mixed event", async () => {
+    mockAvailability({ [VIP]: friday })
+    await mount(GA)
+    await act(async () => (document.getElementById("open") as HTMLButtonElement).click())
+
+    expect(dialog()?.querySelector('button[aria-pressed="true"]')?.textContent).toBe("General tickets")
+    expect(dialog()?.querySelector('[aria-label="General quantity"]')).not.toBeNull()
+    expect(cartValue()).toBe(`${GA}:1`)
+  })
+
+  it("opens the tapped day without adding a day-specific ticket until the buyer chooses a quantity", async () => {
+    mockAvailability({ [VIP]: friday })
+    await mount(VIP)
+    await act(async () => (document.getElementById("open") as HTMLButtonElement).click())
+
+    expect(dialog()?.querySelector('button[aria-pressed="true"]')?.textContent).toBe(friday.label)
+    expect(cartValue()).toBe("")
+    increase("VIP")
+    expect(cartValue()).toBe(`${VIP}:1`)
+    expect(dialog()?.querySelector('[aria-label="Selected tickets"]')?.textContent).toContain("Fri 6 Feb only")
   })
 
   it("reopens from ?tickets=1 with the cart and notice, then cleans the URL", async () => {
@@ -205,8 +234,9 @@ describe("inline mobile tickets", () => {
 
   it("does not offer checkout on a sold-out event and offers the waitlist instead", async () => {
     actions.loadTicketPickerAction.mockResolvedValueOnce({
-      ticketTypes: [{ id: GA, name: "General", priceMinor: 10000, currency: "SZL", remaining: 0, perUserLimit: null, perOrderLimit: null, salesStatus: "on_sale" }],
-    })
+      ticketTypes: [{ ...ticketTypes[0], remaining: 0 }],
+      dayByTicketType: {},
+    } satisfies TicketPickerData)
     await mount(undefined, true)
     await jump()
     expect(container.querySelector('button[type="submit"]')).toBeNull()

@@ -283,15 +283,17 @@ function TicketSelection({
           return;
         }
         setData(result);
-        setSelectedDay(preselectId ? result.dayByTicketType[preselectId]?.id ?? null : null);
+        const preselectedType = preselectId ? result.ticketTypes.find((type) => type.id === preselectId) : undefined;
+        const preselectedDay = preselectedType ? result.dayByTicketType[preselectedType.id] : undefined;
+        setSelectedDay(preselectedType ? preselectedDay?.id ?? "general" : null);
         // Seed the cart: a deep-linked cart wins, else the type the buyer
         // tapped on the event page, else a lone on-sale type at qty 1.
         const sellable = result.ticketTypes.filter((t) => ticketTypeLimit(t) !== 0);
         const seed: CartLine[] =
           initialCart.length > 0
             ? initialCart
-            : preselectId && !result.dayByTicketType[preselectId]
-              ? [{ ticketTypeId: preselectId, quantity: 1 }]
+            : preselectedType && !preselectedDay
+              ? [{ ticketTypeId: preselectedType.id, quantity: 1 }]
               : surface === "dialog" && sellable.length === 1 && !result.dayByTicketType[sellable[0].id]
                 ? [{ ticketTypeId: sellable[0].id, quantity: 1 }]
                 : [];
