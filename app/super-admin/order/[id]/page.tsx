@@ -15,6 +15,7 @@ import { GuardedAction, NoteForm } from "@/components/super-admin/GuardedAction"
 import { TICKET_RECOVERY_ANCHOR, caseReturnHref, readCaseRecoveryContext } from "@/components/super-admin/case-recovery-navigation"
 import { getOrder360, humanFailureReason } from "@/lib/data/admin/console"
 import { getAdminContext, requireSuperAdmin } from "@/lib/super-admin/auth"
+import { ticketResendBlocker } from "@/lib/super-admin/ticket-resend"
 import { canDo, formatMoney } from "@/lib/super-admin/console"
 
 export const metadata = { title: "Order · Admin" }
@@ -38,7 +39,8 @@ export default async function AdminOrderPage({
   const fromCase = role === "super_admin" || role === "support_admin"
     ? readCaseRecoveryContext(query.caseId, query.caseStatus)
     : null
-  const openResend = Boolean(fromCase && order.status === "paid" && canDo("resend_tickets", role))
+  const resendBlocker = ticketResendBlocker(order.status, order.items)
+  const openResend = Boolean(fromCase && !resendBlocker && canDo("resend_tickets", role))
   const lock = (action: Parameters<typeof canDo>[0]) => (canDo(action, role) ? undefined : LOCKED)
   const reissuable = order.items.filter((item) => item.status === "issued" && !item.checkedInAt && item.code)
   const hidden = { orderId: order.id }
@@ -168,25 +170,32 @@ export default async function AdminOrderPage({
                     Back to case #{fromCase.caseId}
                   </Link>
                 ) : null}
-                <GuardedAction
-                  key={openResend ? `case-${fromCase?.caseId}` : "resend"}
-                  label="Resend tickets"
-                  initiallyOpen={openResend}
-                  hint="Email the tickets again"
-                  action={resendTicketsAction}
-                  hidden={hidden}
-                  lockedReason={lock("resend_tickets")}
-                  explain="Sends the tickets again on every channel the buyer has. The ticket codes stay the same."
-                  fields={[
-                    {
-                      name: "toEmail",
-                      label: "Send to a different address (optional)",
-                      type: "email",
-                      placeholder: order.buyerEmail ?? "buyer@example.com",
-                      hint: "Leave empty to use the address on the order.",
-                    },
-                  ]}
-                />
+                {resendBlocker ? (
+                  <div className="rounded-xl border border-line px-3 py-2.5">
+                    <p className="text-sm font-semibold text-ink">Resend tickets unavailable</p>
+                    <p className="text-xs text-ink-3">{resendBlocker}</p>
+                  </div>
+                ) : (
+                  <GuardedAction
+                    key={openResend ? `case-${fromCase?.caseId}` : "resend"}
+                    label="Resend tickets"
+                    initiallyOpen={openResend}
+                    hint="Email the tickets again"
+                    action={resendTicketsAction}
+                    hidden={hidden}
+                    lockedReason={lock("resend_tickets")}
+                    explain="Sends the tickets again on every channel the buyer has. The ticket codes stay the same."
+                    fields={[
+                      {
+                        name: "toEmail",
+                        label: "Send to a different address (optional)",
+                        type: "email",
+                        placeholder: order.buyerEmail ?? "buyer@example.com",
+                        hint: "Leave empty to use the address on the order.",
+                      },
+                    ]}
+                  />
+                )}
                 <GuardedAction
                   label="Change buyer email"
                   hint="Fix a typo from checkout"
