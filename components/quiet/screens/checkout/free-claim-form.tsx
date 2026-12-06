@@ -17,6 +17,7 @@ export function FreeClaimForm({ eventId, lines, editTicketsHref, defaultBuyerEma
   const [error, setError] = useState("")
   const [submitting, setSubmitting] = useState(false)
   const busy = useRef(false)
+  const claimId = useRef<string | null>(null)
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -24,10 +25,11 @@ export function FreeClaimForm({ eventId, lines, editTicketsHref, defaultBuyerEma
     busy.current = true
     setSubmitting(true)
     setError("")
+    claimId.current ??= crypto.randomUUID()
     try {
       const result = await claimFreeTicketsAction(eventId, lines.map(({ ticketTypeId, quantity }) => ({
         ticketTypeId, quantity,
-      })), email)
+      })), email, claimId.current)
       if (result.ok) {
         router.replace(`/orders/${result.orderId}/confirmation`)
         return
