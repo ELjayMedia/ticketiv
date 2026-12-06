@@ -137,6 +137,11 @@ export default async function AdminOrderPage({
                     {typeof ref.diagnostic?.providerMessage === "string" ? (
                       <span className="block text-ink-3">Provider said: {String(ref.diagnostic.providerMessage)}</span>
                     ) : null}
+                    {typeof ref.diagnostic?.amountMinor === "number" && typeof ref.diagnostic?.currency === "string" ? (
+                      <span className="block text-ink-3">
+                        Amount sent: {String(ref.diagnostic.amountMinor)} minor units ({ref.diagnostic.currency})
+                      </span>
+                    ) : null}
                     {typeof ref.diagnostic?.httpStatus === "number" ? (
                       <span className="block text-ink-3">HTTP {String(ref.diagnostic.httpStatus)}</span>
                     ) : null}
