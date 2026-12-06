@@ -109,6 +109,27 @@ describe("runPaymentWebhook", () => {
     expect(state.rows[0].processed_at).toBeNull()
   })
 
+  it("reuses the same receipt after a temporary settlement failure and completes once", async () => {
+    const process = vi.fn<PaymentWebhookAdapter["process"]>()
+      .mockRejectedValueOnce(new Error("temporary database error"))
+      .mockResolvedValueOnce({ done: true, response: Response.json({ ok: true }) })
+    const provider = adapter({ process })
+
+    expect((await runPaymentWebhook(provider, post())).status).toBe(500)
+    expect(state.rows).toHaveLength(1)
+    const receipt = state.rows[0]
+    expect(receipt.processed_at).toBeNull()
+
+    expect((await runPaymentWebhook(provider, post())).status).toBe(200)
+    expect(state.rows).toHaveLength(1)
+    expect(state.rows[0].id).toBe(receipt.id)
+    expect(state.rows[0].processed_at).not.toBeNull()
+
+    const replay = await runPaymentWebhook(provider, post())
+    expect(await replay.json()).toEqual({ ok: true, duplicate: true })
+    expect(process).toHaveBeenCalledTimes(2)
+  })
+
   it("stops at intake without touching receipts", async () => {
     const res = await runPaymentWebhook(adapter({ intake: async () => Response.json({ error: "Invalid signature" }, { status: 401 }) }), post())
     expect(res.status).toBe(401)
