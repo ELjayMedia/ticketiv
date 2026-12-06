@@ -200,6 +200,30 @@ describe("support actions", () => {
     expect(mocks.deliver).toHaveBeenCalledWith(ORDER, { force: true })
   })
 
+  it("corrects the email without sending an inaccessible link when signing is unavailable", async () => {
+    mocks.ticketTokenConfigured.mockReturnValue(false)
+    mocks.rows.orders = { id: ORDER, org_id: null, buyer_email: "sampel@example.com", email: null }
+    const reason = "Buyer confirmed the checkout typo"
+    const result = await changeBuyerEmailAction(IDLE_RESULT, form({ orderId: ORDER, email: "sample@example.com", reason }))
+    expect(result).toMatchObject({ status: "done", message: expect.stringContaining("Email changed. No email was sent.") })
+    expect(mocks.deliver).not.toHaveBeenCalled()
+    expect(mocks.updates).toContainEqual({ table: "orders", row: { buyer_email: "sample@example.com", email: "sample@example.com" } })
+    expect(mocks.inserts.find((i) => i.table === "audit_log")?.row.changes).toMatchObject({ action: "change_buyer_email", reason })
+  })
+
+  it("does not revoke the existing code when a signed replacement cannot be sent", async () => {
+    mocks.ticketTokenConfigured.mockReturnValue(false)
+    mocks.rows.order_items = { id: ITEM, order_id: ORDER, ticket_code: "OLD1-OLD2-OLD3" }
+    const reason = "Buyer requested a replacement"
+    const result = await reissueTicketAction(IDLE_RESULT, form({ orderId: ORDER, orderItemId: ITEM, reason }))
+    expect(result).toMatchObject({ status: "error", message: expect.stringContaining("Ticket was not reissued.") })
+    expect(mocks.rpc).not.toHaveBeenCalled()
+    expect(mocks.deliver).not.toHaveBeenCalled()
+    expect(mocks.inserts.find((i) => i.table === "audit_log")?.row.changes).toMatchObject({
+      action: "reissue_ticket", summary: "Ticket reissue blocked; existing code unchanged", reason,
+    })
+  })
+
   it("reissues only through the guarded function and explains refusals", async () => {
     mocks.rows.order_items = { id: ITEM, order_id: ORDER, ticket_code: "OLD1-OLD2-OLD3" }
     mocks.rpc.mockResolvedValueOnce({ data: null, error: { message: "ticket_not_reissuable" } })
