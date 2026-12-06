@@ -541,6 +541,28 @@
         "postgres",
         "service_role"
       ]
+    },
+    {
+      "schema": "public",
+      "name": "fn_claim_complimentary_order",
+      "arguments": "p_event_id uuid, p_buyer_id uuid, p_buyer_email text, p_items jsonb, p_claim_id uuid",
+      "securityDefiner": false,
+      "searchPathPinned": true,
+      "grantees": [
+        "postgres",
+        "service_role"
+      ]
+    },
+    {
+      "schema": "public",
+      "name": "fn_claim_complimentary_delivery",
+      "arguments": "p_order_id uuid",
+      "securityDefiner": false,
+      "searchPathPinned": true,
+      "grantees": [
+        "postgres",
+        "service_role"
+      ]
     }
   ]
 }

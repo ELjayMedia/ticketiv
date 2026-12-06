@@ -101,7 +101,7 @@ export function mapConfirmation(order: BuyerOrder): ConfirmationProps {
     quantity: order.items.length,
     totalMinor: order.total_cents,
     currency: asCurrency(order.currency),
-    paymentDescription: copy.paymentDescription,
+    paymentDescription: state === "paid" && order.total_cents === 0 ? "No payment required" : copy.paymentDescription,
     receiptEmail: order.buyer_email ?? "",
     eventSlug: first?.event_slug ?? null,
     firstTicketId: first?.id ?? "",
