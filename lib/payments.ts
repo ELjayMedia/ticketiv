@@ -12,6 +12,7 @@ import {
   reportPaymentChannelUnavailable,
 } from "@/lib/payments/errors"
 import { drainPaymentOutbox } from "@/lib/payments/outbox"
+import { assertPaystackCheckoutAmount } from "@/lib/payments/paystack-checkout-amount"
 import { getPaystackSettings, resolvePaystackKeyMode } from "@/lib/payments/paystack-config"
 import { assertProviderProductionReady } from "@/lib/payments/provider-readiness"
 import { createAdminClient } from "@/lib/supabase/admin"
@@ -116,6 +117,7 @@ function getBuyerEmail(order: LiveOrder) {
 }
 
 async function initializePaystackTransaction(order: LiveOrder, reference: string, returnUrl?: string | null) {
+  assertPaystackCheckoutAmount(order.total_cents, order.currency)
   const settings = await getPaystackSettings()
   if (!settings.secretKey) {
     const error = createPaymentChannelUnavailableError("missing_configuration", {
@@ -153,6 +155,7 @@ async function initializePaystackTransaction(order: LiveOrder, reference: string
       provider: "paystack",
       orderId: order.id,
       currency: order.currency,
+      amountMinor: order.total_cents,
       providerMessage: "Provider request failed",
     })
     reportPaymentChannelUnavailable(error)
@@ -168,6 +171,7 @@ async function initializePaystackTransaction(order: LiveOrder, reference: string
       provider: "paystack",
       orderId: order.id,
       currency: order.currency,
+      amountMinor: order.total_cents,
       httpStatus: response.status,
       providerCode: payload.code ?? null,
       providerType: payload.type ?? null,
