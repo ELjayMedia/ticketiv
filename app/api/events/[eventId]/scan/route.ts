@@ -34,6 +34,7 @@ function outcomeToStatus(rpcOutcome: string): number {
     case "unauthorized": return 403
     case "not_found":    return 404
     case "wrong_event":
+    case "wrong_day":
     case "revoked":
     case "refunded":
     case "not_paid":     return 409

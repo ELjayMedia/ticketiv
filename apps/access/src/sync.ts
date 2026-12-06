@@ -273,7 +273,7 @@ function extractAcknowledgements(
   const processed = new Set<string>();
   const syncedCodes: string[] = [];
   const rejected: Array<{ code: string; outcome: string }> = [];
-  const terminalRejections = new Set(["duplicate", "not_found", "wrong_event", "revoked", "refunded", "transferred", "not_paid"]);
+  const terminalRejections = new Set(["duplicate", "not_found", "wrong_event", "wrong_day", "revoked", "refunded", "transferred", "not_paid"]);
   for (const item of body.results) {
     if (!isRecord(item) || typeof item.code !== "string" || typeof item.outcome !== "string") continue;
     const code = item.code.trim();

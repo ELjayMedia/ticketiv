@@ -35,6 +35,17 @@ function item(overrides: Partial<ScannerManifestItem> = {}): ScannerManifestItem
 }
 
 describe("shared scanner contracts", () => {
+  it("keeps a wrong-day rejection distinct from the wrong event", () => {
+    const result = scannerResultFromPayload(
+      { outcome: "wrong_day", valid: false, message: "This ticket is valid only for its scheduled day" },
+      false,
+      "qr",
+    );
+    expect(result).toMatchObject({ valid: false, status: "wrong_day" });
+    expect(scannerStatusTitle("wrong_day", "qr")).toBe("Wrong day");
+    expect(copyForScannerStatus("wrong_day").tone).toBe("danger");
+  });
+
   it("normalizes legacy QR scan outcomes", () => {
     const result = scannerResultFromPayload(
       {

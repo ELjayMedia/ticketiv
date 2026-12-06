@@ -5,6 +5,7 @@ export type ScannerClientStatus =
   | "duplicate"
   | "not_found"
   | "wrong_event"
+  | "wrong_day"
   | "revoked"
   | "refunded"
   | "transferred"
@@ -131,6 +132,7 @@ const SCANNER_STATUSES: ScannerClientStatus[] = [
   "duplicate",
   "not_found",
   "wrong_event",
+  "wrong_day",
   "revoked",
   "refunded",
   "transferred",
@@ -167,6 +169,11 @@ const COPY: Record<ScannerOutcomeStatus, ScannerOutcomeCopy> = {
   wrong_event: {
     title: "Wrong event",
     detail: "Ticket belongs to a different event.",
+    tone: "danger",
+  },
+  wrong_day: {
+    title: "Wrong day",
+    detail: "This ticket is valid only for its scheduled day.",
     tone: "danger",
   },
   not_found: {
@@ -307,6 +314,7 @@ export function scannerStatusTitle(status: ScannerClientStatus, inputMode: Scann
   if (status === "validated") return inputMode === "tapband" ? "TapBand admitted" : "Valid ticket";
   if (status === "duplicate") return "Already checked in";
   if (status === "wrong_event") return "Wrong event";
+  if (status === "wrong_day") return "Wrong day";
   if (status === "not_found") return inputMode === "tapband" ? "Unknown TapBand" : "Unknown ticket";
   if (status === "tapband_unknown") return "Unknown TapBand";
   if (status === "tapband_no_entitlement") return "No ticket for this event";

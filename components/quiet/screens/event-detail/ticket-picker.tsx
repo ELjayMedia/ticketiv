@@ -271,6 +271,7 @@ function TicketSelection({
   const [loadFailed, setLoadFailed] = React.useState(false);
   const [attempt, setAttempt] = React.useState(0);
   const [quantities, setQuantities] = React.useState<Record<string, number>>({});
+  const [selectedDay, setSelectedDay] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -282,15 +283,16 @@ function TicketSelection({
           return;
         }
         setData(result);
+        setSelectedDay(preselectId ? result.dayByTicketType[preselectId]?.id ?? null : null);
         // Seed the cart: a deep-linked cart wins, else the type the buyer
         // tapped on the event page, else a lone on-sale type at qty 1.
         const sellable = result.ticketTypes.filter((t) => ticketTypeLimit(t) !== 0);
         const seed: CartLine[] =
           initialCart.length > 0
             ? initialCart
-            : preselectId
+            : preselectId && !result.dayByTicketType[preselectId]
               ? [{ ticketTypeId: preselectId, quantity: 1 }]
-              : surface === "dialog" && sellable.length === 1
+              : surface === "dialog" && sellable.length === 1 && !result.dayByTicketType[sellable[0].id]
                 ? [{ ticketTypeId: sellable[0].id, quantity: 1 }]
                 : [];
         setQuantities(
@@ -306,6 +308,13 @@ function TicketSelection({
   }, [eventSlug, initialCart, preselectId, surface, attempt]);
 
   const types = data?.ticketTypes ?? [];
+  const dayByType = data?.dayByTicketType;
+  const scopedDays = [...new Map(Object.values(dayByType ?? {}).map((day) => [day.id, day])).values()]
+    .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
+  const hasGeneralTickets = types.some((type) => !dayByType?.[type.id]);
+  const visibleTypes = !scopedDays.length
+    ? types
+    : types.filter((type) => (dayByType?.[type.id]?.id ?? "general") === selectedDay);
   const cart = types
     .map((t) => ({ ticketTypeId: t.id, quantity: quantities[t.id] ?? 0 }))
     .filter((l) => l.quantity > 0);
@@ -314,7 +323,7 @@ function TicketSelection({
   const subtotal = types.reduce((sum, t) => sum + t.priceMinor * (quantities[t.id] ?? 0), 0);
   // Buyers are charged the ticket subtotal (see lib/checkout/pricing.ts).
   const total = subtotal;
-  const noneAvailable = types.length > 0 && types.every((t) => ticketTypeLimit(t) === 0);
+  const noneAvailable = visibleTypes.length > 0 && visibleTypes.every((t) => ticketTypeLimit(t) === 0);
   const soldOut = types.length > 0 && types.every((t) => t.remaining === 0);
   const cheapest = surface === "inline"
     ? types.reduce<(typeof types)[number] | null>((best, ticket) =>
@@ -345,6 +354,15 @@ function TicketSelection({
       <div aria-live="polite" aria-atomic="true">
         {totalQty > 0 && (
           <div className="mb-3 flex flex-col gap-0.5">
+            {scopedDays.length > 0 && (
+              <ul aria-label="Selected tickets" className="mb-2 space-y-1 text-sm">
+                {cart.map((line) => {
+                  const type = types.find((item) => item.id === line.ticketTypeId);
+                  const day = dayByType?.[line.ticketTypeId];
+                  return <li key={line.ticketTypeId}>{line.quantity} × {type?.name}{day ? ` · ${day.label} only` : ""}</li>;
+                })}
+              </ul>
+            )}
             <div className="flex items-center">
               <span className="flex-1 text-[14px] font-semibold">
                 Total · {totalQty} ticket{totalQty === 1 ? "" : "s"}
@@ -396,14 +414,33 @@ function TicketSelection({
         </p>
       )}
 
+      {scopedDays.length > 0 && (
+        <fieldset className="mb-3">
+          <legend className="mb-2 text-sm font-semibold">Choose a day</legend>
+          <div className="flex flex-wrap gap-2">
+            {[...scopedDays, ...(hasGeneralTickets ? [{ id: "general", label: "General tickets" }] : [])].map((day) => (
+              <button
+                key={day.id}
+                type="button"
+                aria-pressed={selectedDay === day.id}
+                onClick={() => setSelectedDay(day.id)}
+                className={`rounded-full border px-3 py-2 text-sm ${selectedDay === day.id ? "border-accent bg-accent-soft" : "border-line"}`}
+              >
+                {day.label}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+      )}
+
       {noneAvailable && (
         <p className="mb-3 text-[13px] font-semibold text-ink-2">
-          {soldOut ? "This event is sold out." : "No tickets are currently available."}
+          {soldOut ? "This event is sold out." : scopedDays.length ? "No tickets are available for this selection." : "No tickets are currently available."}
         </p>
       )}
 
       <ul className="flex flex-col gap-2">
-        {types.map((t) => {
+        {visibleTypes.map((t) => {
           const qty = quantities[t.id] ?? 0;
           const limit = ticketTypeLimit(t);
           const unavailable = limit === 0;
