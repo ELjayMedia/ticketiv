@@ -17,6 +17,8 @@ const orgId = randomUUID()
 const venueId = randomUUID()
 const email = `tick410-publish-${runId}@uat.ticketiv.invalid`
 const password = `Tiv-${randomBytes(24).toString("base64url")}!9a`
+const orgSlug = `e2e-publish-${runId}`
+const orgName = `E2E Publish ${runId}`
 const DRAFT_TITLE = `E2E TICK-334 draft ${runId}`
 
 let admin: SupabaseClient | null = null
@@ -36,12 +38,36 @@ async function cleanupSyntheticWorkspace(client: SupabaseClient) {
   }
 
   if (orgCreated) {
+    // Confirm the random workspace still belongs exclusively to this fixture
+    // before detaching any audit references or removing its records.
+    const workspace = await client.from("organizations").select("id")
+      .eq("id", orgId).eq("slug", orgSlug).eq("name", orgName).maybeSingle()
+    if (workspace.error || !workspace.data) {
+      throw new Error("Unable to confirm organizer UAT workspace ownership for cleanup")
+    }
+    const members = await client.from("org_members").select("user_id").eq("org_id", orgId)
+    if (members.error || !members.data?.every(({ user_id }) => user_id === userId)) {
+      throw new Error("Organizer UAT workspace contains an unexpected member; refusing cleanup")
+    }
+
     let event = client.from("events").delete().eq("org_id", orgId).eq("title", DRAFT_TITLE)
     if (draftEventId) event = event.eq("id", draftEventId)
     await remove("event", event)
     await remove("venue", client.from("venues").delete().eq("org_id", orgId).eq("id", venueId))
-    await remove("membership", client.from("org_members").delete().eq("org_id", orgId))
-    await remove("workspace", client.from("organizations").delete().eq("id", orgId))
+    if (userId) {
+      await remove("membership", client.from("org_members").delete().eq("org_id", orgId).eq("user_id", userId))
+    }
+    if (failures.length === 0) {
+      // Publishing creates an audit row with a restrictive organization FK.
+      // Preserve the audit record, as cleanup-uat-fixtures.sql does, and detach
+      // only rows belonging to the verified synthetic workspace after deleting
+      // its child fixtures, so their writes cannot reintroduce the FK.
+      await remove("audit references", client.from("audit_log").update({ org_id: null }).eq("org_id", orgId))
+    }
+    if (failures.length === 0) {
+      await remove("workspace", client.from("organizations").delete()
+        .eq("id", orgId).eq("slug", orgSlug).eq("name", orgName).select("id").single())
+    }
   }
   if (userId) {
     await remove("notices", client.from("notifications").delete().eq("user_id", userId))
@@ -61,11 +87,11 @@ test.describe("organizer draft creation and publish guard", () => {
       email, password, email_confirm: true, user_metadata: { first_name: "E2E", last_name: "Organizer" },
     })
     if (login.error || !login.data.user?.id) throw new Error("Unable to create synthetic organizer login")
-    userId = login.data.user.id
     if (login.data.user.email !== email) throw new Error("Unexpected synthetic organizer email")
+    userId = login.data.user.id
 
     const org = await admin.from("organizations").insert({
-      id: orgId, name: `E2E Publish ${runId}`, slug: `e2e-publish-${runId}`, default_currency: "ZAR",
+      id: orgId, name: orgName, slug: orgSlug, default_currency: "ZAR",
     })
     expect(org.error, org.error?.message).toBeNull()
     orgCreated = true
