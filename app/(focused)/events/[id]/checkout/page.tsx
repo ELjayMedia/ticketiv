@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { FreeClaimForm } from "@/components/quiet/screens/checkout/free-claim-form";
+import { isComplimentaryCart, isFreeClaimPilotEvent } from "@/lib/checkout/free-claim";
 import { MobileCheckout } from "@/components/quiet/screens/checkout/mobile-checkout";
 import { DesktopCheckout } from "@/components/quiet/screens/checkout/desktop-checkout";
 import { CheckoutProviderBridge } from "@/components/quiet/screens/checkout/checkout-provider-bridge";
@@ -123,6 +125,16 @@ export default async function CheckoutPage({
     redirect(`/events/${id}?${pickerParams.toString()}`);
   }
   const cartLines = mapCheckoutCartLines(cart, mappedTypes);
+  if (isFreeClaimPilotEvent(row.id) && isComplimentaryCart(cartLines)) {
+    return (
+      <FreeClaimForm
+        eventId={row.id}
+        lines={cartLines}
+        editTicketsHref={ticketSelectionHref(id, cart)}
+        defaultBuyerEmail={defaultBuyerEmail}
+      />
+    );
+  }
   // Only methods every ticket in the cart accepts. Organisers can limit a
   // ticket type to specific methods; by default each accepts all of them.
   const paymentMethods = await getEffectivePaymentMethodsForEvent(
