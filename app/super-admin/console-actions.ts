@@ -105,6 +105,8 @@ function describeDelivery(outcomes: Awaited<ReturnType<typeof deliverTicketsForO
   return { ok: false, text: "No delivery channel is set up (email provider not configured). The tickets are still in the buyer's account." }
 }
 
+const SECURE_LINKS_UNAVAILABLE = { ok: false, text: "No email was sent. Secure ticket links are not configured. Ask an administrator to check ticket link signing." }
+
 function revalidateOrder(orderId: string) {
   revalidatePath(`/super-admin/order/${orderId}`)
 }
@@ -125,7 +127,7 @@ export async function resendTicketsAction(_prev: ConsoleActionResult, formData: 
   // to a buyer-only ticket page from this support action.
   const outcome = isTicketTokenConfigured()
     ? describeDelivery(await deliverTicketsForOrder(orderId, { force: true, toEmail }))
-    : { ok: false, text: "No email was sent. Secure ticket links are not configured. Ask an administrator to check ticket link signing." }
+    : SECURE_LINKS_UNAVAILABLE
   await audit(g.admin, g.context.user.id, {
     action: "resend_tickets",
     table: "orders",
@@ -154,7 +156,9 @@ export async function changeBuyerEmailAction(_prev: ConsoleActionResult, formDat
   const { error } = await g.admin.from("orders").update({ buyer_email: email, email }).eq("id", orderId)
   if (error) return fail(`Couldn't change the email: ${error.message}`)
 
-  const outcome = describeDelivery(await deliverTicketsForOrder(orderId, { force: true }))
+  const outcome = isTicketTokenConfigured()
+    ? describeDelivery(await deliverTicketsForOrder(orderId, { force: true }))
+    : SECURE_LINKS_UNAVAILABLE
   await audit(g.admin, g.context.user.id, {
     action: "change_buyer_email",
     table: "orders",
@@ -177,6 +181,21 @@ export async function reissueTicketAction(_prev: ConsoleActionResult, formData: 
 
   const { data: item } = await g.admin.from("order_items").select("id, order_id, ticket_code").eq("id", orderItemId).maybeSingle()
   if (!item || item.order_id !== orderId) return fail("Ticket not found on this order.")
+
+  // Do not revoke a usable code when a signed replacement cannot be sent.
+  if (!isTicketTokenConfigured()) {
+    await audit(g.admin, g.context.user.id, {
+      action: "reissue_ticket",
+      table: "order_items",
+      recordId: orderItemId,
+      orgId: await orderOrg(g.admin, orderId),
+      summary: "Ticket reissue blocked; existing code unchanged",
+      reason: g.reason,
+      details: { order_id: orderId, order_item_id: orderItemId, result: SECURE_LINKS_UNAVAILABLE.text },
+    })
+    revalidateOrder(orderId)
+    return fail(`Ticket was not reissued. ${SECURE_LINKS_UNAVAILABLE.text}`)
+  }
 
   const db = g.admin as unknown as { rpc: (fn: string, args: Record<string, unknown>) => any }
   const { data: newCode, error } = await db.rpc("admin_reissue_ticket_code", { p_order_item_id: orderItemId })
