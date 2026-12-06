@@ -8,8 +8,11 @@ declare
   other_event_id uuid := gen_random_uuid();
   day_one uuid := gen_random_uuid();
   day_two uuid := gen_random_uuid();
+  expired_day uuid := gen_random_uuid();
+  foreign_day uuid := gen_random_uuid();
   first_type uuid := gen_random_uuid();
   second_type uuid := gen_random_uuid();
+  expired_type uuid := gen_random_uuid();
   legacy_type uuid := gen_random_uuid();
   fixture_order_id uuid := gen_random_uuid();
   first_item uuid := gen_random_uuid();
@@ -17,6 +20,7 @@ declare
   scanner_id uuid := gen_random_uuid();
   first_code text := 'DAY1-' || suffix;
   second_code text := 'DAY2-' || suffix;
+  expired_code text := 'EXPIRED-' || suffix;
   result jsonb;
 begin
   -- A Friday session that ends on Saturday uses its actual time window.
