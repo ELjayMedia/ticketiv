@@ -1,6 +1,8 @@
 -- Isolated release-gate fixture; nothing is persisted and no delivery runs.
 begin;
-do $$
+-- Mirror PostgREST's service-role JWT; leave every ticket mutation trigger on.
+select set_config('request.jwt.claim.role', 'service_role', true);
+do $
 declare
   v_org uuid := gen_random_uuid();
   v_event uuid := gen_random_uuid();

@@ -85,13 +85,15 @@ export default async function ConfirmationPage({
   return (
     <div className="h-dvh">
       <RealtimeOrderStatus orderId={orderId} active={props.state === "pending"} />
-      <PaymentOutcomeTracker
-        orderId={props.id}
-        state={props.state}
-        eventSlug={props.eventSlug}
-        quantity={props.quantity}
-        totalMinor={props.totalMinor}
-      />
+      {props.totalMinor > 0 && (
+        <PaymentOutcomeTracker
+          orderId={props.id}
+          state={props.state}
+          eventSlug={props.eventSlug}
+          quantity={props.quantity}
+          totalMinor={props.totalMinor}
+        />
+      )}
       <OrderConfirmation order={props} />
       {organiser && (
         <PostPurchaseFollow
