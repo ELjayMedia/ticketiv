@@ -1,0 +1,69 @@
+-- Isolated release-gate fixture; nothing is persisted and no delivery runs.
+begin;
+do $$
+declare
+  v_org uuid := gen_random_uuid();
+  v_event uuid := gen_random_uuid();
+  v_free uuid := gen_random_uuid();
+  v_paid uuid := gen_random_uuid();
+  v_buyer uuid := gen_random_uuid();
+  v_order uuid;
+  v_email text := 'tick509-' || gen_random_uuid()::text || '@example.test';
+  v_item jsonb := jsonb_build_array(jsonb_build_object('ticketTypeId', v_free, 'quantity', 1));
+begin
+  if has_function_privilege('anon', 'public.fn_claim_complimentary_order(uuid,uuid,text,jsonb)', 'execute')
+    or has_function_privilege('authenticated', 'public.fn_claim_complimentary_order(uuid,uuid,text,jsonb)', 'execute')
+    or not has_function_privilege('service_role', 'public.fn_claim_complimentary_order(uuid,uuid,text,jsonb)', 'execute') then
+    raise exception 'free claim must be service-role only';
+  end if;
+
+  insert into auth.users (id, email, aud, role, instance_id, is_anonymous)
+    values (v_buyer, null, 'authenticated', 'authenticated', '00000000-0000-0000-0000-000000000000', true);
+  insert into public.organizations(id,name,slug) values(v_org,'TICK-509 test','tick509-org-'||v_org);
+  insert into public.events(id,org_id,title,slug,status,visibility,starts_at,ends_at)
+    values(v_event,v_org,'TICK-509 test','tick509-event-'||v_event,'draft','public',now()+interval '1 day',now()+interval '25 hours');
+  insert into public.ticket_types(id,event_id,name,price_cents,quota,sales_status)
+    values (v_free,v_event,'Free',0,1,'on_sale'),(v_paid,v_event,'Paid',5000,10,'on_sale');
+  update public.events set status = 'published' where id = v_event;
+
+  begin
+    perform public.fn_claim_complimentary_order(v_event,v_buyer,'broken-address',v_item);
+    raise exception 'malformed email accepted';
+  exception when raise_exception then
+    if sqlerrm <> 'valid_buyer_email_required' then raise; end if;
+  end;
+  begin
+    perform public.fn_claim_complimentary_order(v_event,v_buyer,v_email,
+      v_item || jsonb_build_array(jsonb_build_object('ticketTypeId',v_paid,'quantity',1)));
+    raise exception 'mixed cart accepted';
+  exception when raise_exception then
+    if sqlerrm <> 'free_checkout_price_changed' then raise; end if;
+  end;
+  if exists (select 1 from public.orders where buyer_id = v_buyer) then
+    raise exception 'failure left a pending order';
+  end if;
+
+  v_order := public.fn_claim_complimentary_order(v_event,v_buyer,v_email,v_item);
+  if not exists (select 1 from public.orders where id = v_order and buyer_id = v_buyer
+    and buyer_email = v_email and total_cents = 0 and status = 'paid')
+    or (select count(*) from public.order_items where order_id = v_order
+      and holder_email = v_email and status = 'issued') <> 1 then
+    raise exception 'free order did not issue the correct ticket';
+  end if;
+  if exists (select 1 from public.payments where order_id = v_order)
+    or exists (select 1 from public.payment_attempts where order_id = v_order)
+    or exists (select 1 from public.ledger_entries where order_id = v_order) then
+    raise exception 'free order created money-path records';
+  end if;
+  if (select count(*) from public.payment_outbox where order_id = v_order and payment_id is null and topic = 'ticket_delivery') <> 1 then
+    raise exception 'expected one transactional email delivery entry';
+  end if;
+
+  begin
+    perform public.fn_claim_complimentary_order(v_event,v_buyer,v_email,v_item);
+    raise exception 'sold-out cart issued again';
+  exception when raise_exception then
+    if sqlerrm not like 'sold_out:%' then raise; end if;
+  end;
+end $$;
+rollback;
