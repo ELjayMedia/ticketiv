@@ -44,17 +44,17 @@ begin
     (foreign_day,other_event_id,now()-interval '1 hour',now()+interval '1 hour');
 
   begin
-    insert into public.ticket_types(event_id,name,price_cents,quota,admission_date_id)
-    values(event_id,'Foreign date',0,10,foreign_day);
+    insert into public.ticket_types(event_id,name,price_cents,quota,currency,admission_date_id)
+    values(event_id,'Foreign date',0,10,'SZL',foreign_day);
     raise exception 'cross-event admission date was accepted';
   exception when foreign_key_violation then null;
   end;
 
-  insert into public.ticket_types(id,event_id,name,price_cents,quota,admission_date_id) values
-    (first_type,event_id,'Day one',0,10,day_one),
-    (second_type,event_id,'Day two',0,10,day_two),
-    (expired_type,event_id,'Past date',0,10,expired_day),
-    (legacy_type,event_id,'Legacy',0,10,null);
+  insert into public.ticket_types(id,event_id,name,price_cents,quota,currency,admission_date_id) values
+    (first_type,event_id,'Day one',0,10,'SZL',day_one),
+    (second_type,event_id,'Day two',0,10,'SZL',day_two),
+    (expired_type,event_id,'Past date',0,10,'SZL',expired_day),
+    (legacy_type,event_id,'Legacy',0,10,'SZL',null);
 
   begin
     update public.ticket_types set admission_date_id = day_two where id = legacy_type;
@@ -68,8 +68,8 @@ begin
   exception when check_violation then null;
   end;
 
-  insert into public.orders(id,org_id,channel,total_cents,subtotal_cents,status)
-    values(fixture_order_id,org_id,'comp',0,0,'pending');
+  insert into public.orders(id,org_id,channel,total_cents,subtotal_cents,status,currency,order_currency)
+    values(fixture_order_id,org_id,'comp',0,0,'pending','SZL','SZL');
   insert into public.order_items(id,order_id,ticket_type_id,ticket_code,status) values
     (first_item,fixture_order_id,first_type,first_code,'issued'),
     (second_item,fixture_order_id,second_type,second_code,'issued'),
