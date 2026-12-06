@@ -110,7 +110,7 @@ test.describe("organizer draft creation and publish guard", () => {
     if (shouldRun(workerInfo.project.name) && admin) await cleanupSyntheticWorkspace(admin)
   })
 
-  test("owner cannot publish an incomplete draft, then publishes a complete free event", async ({ page }, testInfo) => {
+  test("at phone width the organizer resumes and publishes a complete free event", async ({ page }, testInfo) => {
     test.setTimeout(150_000)
     test.skip(
       !shouldRun(testInfo.project.name),
@@ -120,6 +120,11 @@ test.describe("organizer draft creation and publish guard", () => {
     if (!userId || !admin || !config.baseUrl) {
       throw new Error("Organizer UAT setup did not initialize.")
     }
+
+    const desktopViewport = page.viewportSize()
+    if (!desktopViewport) throw new Error("Desktop viewport is not configured")
+    const phoneViewport = { width: 390, height: 844 }
+    await page.setViewportSize(phoneViewport)
 
     const newEventPath = `/orgs/${orgId}/events/new`
     await signInUatPersona({
@@ -229,6 +234,7 @@ test.describe("organizer draft creation and publish guard", () => {
       .getByRole("button", { name: "Payments & policies", exact: true })).toHaveAttribute("aria-current", "page")
 
     // A single desktop Money entry still reaches the original Payouts page.
+    await page.setViewportSize(desktopViewport)
     await page.goto(draftPath)
     const workspace = page.getByRole("navigation", { name: "Workspace", exact: true })
     const money = workspace.getByRole("link", { name: "Money", exact: true })
@@ -274,6 +280,7 @@ test.describe("organizer draft creation and publish guard", () => {
       .upsert({ ticket_type_id: ticketId, channel: "online" }, { onConflict: "ticket_type_id,channel" })
     expect(channel.error, channel.error?.message).toBeNull()
 
+    await page.setViewportSize(phoneViewport)
     await page.goto(`${draftPath}/edit?step=publish`)
     const publishButton = page.getByRole("button", { name: "Publish event", exact: true })
     await expect(publishButton).toBeEnabled()
@@ -296,6 +303,14 @@ test.describe("organizer draft creation and publish guard", () => {
     expect(persistedDates.data?.map(({ starts_at }) => new Date(starts_at).toISOString()).sort())
       .toEqual(dates.map(({ starts_at }) => starts_at).sort())
 
+    // The action on the phone-width overview advances from setup to sales.
+    await page.goto(draftPath)
+    const manageSales = page.getByRole("link", { name: "Manage sales", exact: true })
+    await expect(manageSales).toHaveCount(1)
+    await manageSales.click()
+    await expect(page).toHaveURL(`${config.baseUrl}${draftPath}/orders`)
+    await page.setViewportSize(desktopViewport)
+
     // Fresh buyer browser state; the UAT Access gate remains handled by the fixture.
     await page.context().clearCookies()
     await page.goto(`/events/${slug}`)
@@ -305,14 +320,12 @@ test.describe("organizer draft creation and publish guard", () => {
     for (const [index, date] of dates.entries()) {
       await expect(schedule.locator("time").nth(index)).toHaveAttribute("datetime", date.starts_at)
     }
-    const previousViewport = page.viewportSize()
-    if (!previousViewport) throw new Error("Desktop viewport is not configured")
-    await page.setViewportSize({ width: 390, height: 844 })
+    await page.setViewportSize(phoneViewport)
     await expect(schedule.getByRole("listitem")).toHaveCount(2)
     for (const [index, date] of dates.entries()) {
       await expect(schedule.locator("time").nth(index)).toHaveAttribute("datetime", date.starts_at)
     }
-    await page.setViewportSize(previousViewport)
+    await page.setViewportSize(desktopViewport)
     await page.getByRole("button", { name: /continue|get tickets/i }).last().click()
     const picker = page.getByRole("dialog", { name: "Tickets" })
     await expect(picker.getByText(freeType, { exact: true })).toBeVisible()
