@@ -1,7 +1,7 @@
 -- Isolated release-gate fixture; nothing is persisted and no delivery runs.
 begin;
 -- Mirror PostgREST's service-role JWT; leave every ticket mutation trigger on.
-select set_config('request.jwt.claim.role', 'service_role', true);
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
 do $$
 declare
   v_org uuid := gen_random_uuid();
@@ -15,6 +15,9 @@ declare
   v_email text := 'tick509-' || gen_random_uuid()::text || '@example.test';
   v_item jsonb := jsonb_build_array(jsonb_build_object('ticketTypeId', v_free, 'quantity', 1));
 begin
+  if auth.jwt()->>'role' is distinct from 'service_role' then
+    raise exception 'fixture is missing its service-role JWT context';
+  end if;
   if has_table_privilege('authenticated', 'public.complimentary_order_claims', 'insert')
     or has_table_privilege('anon', 'public.complimentary_order_claims', 'select')
     or has_function_privilege('authenticated', 'public.fn_claim_complimentary_delivery(uuid)', 'execute') then
