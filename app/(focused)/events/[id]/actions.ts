@@ -5,6 +5,7 @@ import { ensureCheckoutIdentity } from "@/lib/auth/checkout-identity"
 import { getPublicEventBySlug } from "@/lib/adapters/events"
 import { createServerSupabaseClient } from "@/lib/supabase-server"
 import { deriveEventLifecycle } from "@/lib/events/lifecycle"
+import { eventTimeZone } from "@/lib/format"
 import { loadCheckoutAvailability } from "@/lib/checkout/availability"
 import { cartQuantity, clampCart, parseCartParam, serializeCart } from "@/lib/checkout/cart"
 import {
@@ -17,8 +18,15 @@ function redirectToLogin(eventSlug: string): never {
   redirect(`/login?from=${encodeURIComponent(from)}`)
 }
 
+export interface TicketPickerDay {
+  id: string
+  label: string
+  startsAt: string
+}
+
 export interface TicketPickerData {
   ticketTypes: CheckoutTicketTypeProp[]
+  dayByTicketType: Record<string, TicketPickerDay>
 }
 
 /**
@@ -29,7 +37,41 @@ export async function loadTicketPickerAction(eventSlug: string): Promise<TicketP
   const event = await getPublicEventBySlug(eventSlug)
   if (!event?.id) return null
   const { ticketTypes } = await loadCheckoutAvailability(event.id)
-  return { ticketTypes: ticketTypes.map(mapCheckoutTicketType) }
+  if (!ticketTypes.length) return { ticketTypes: [], dayByTicketType: {} }
+  const supabase = await createServerSupabaseClient()
+  if (!supabase) return null
+
+  const { data: links, error: scopeError } = await supabase.from("ticket_types")
+    .select("id,admission_date_id").eq("event_id", event.id).not("admission_date_id", "is", null)
+    .overrideTypes<Array<{ id: string; admission_date_id: string }>, { merge: false }>()
+  if (scopeError) return null
+  const scopes = links ?? []
+  const selected = new Set(ticketTypes.map((type) => type.id))
+  const visibleScopes = scopes.filter((link) => selected.has(link.id))
+  if (!visibleScopes.length) return { ticketTypes: ticketTypes.map(mapCheckoutTicketType), dayByTicketType: {} }
+
+  const [{ data: dates, error: datesError }, { data: eventRow, error: eventError }] = await Promise.all([
+    supabase.from("event_dates").select("id,starts_at,ends_at")
+      .eq("event_id", event.id).in("id", [...new Set(visibleScopes.map((s) => s.admission_date_id))]),
+    supabase.from("events").select("tz").eq("id", event.id).maybeSingle(),
+  ])
+  if (datesError || eventError) return null
+
+  const formatter = new Intl.DateTimeFormat("en-GB", {
+    timeZone: eventTimeZone(eventRow?.tz, event.venue_tz), weekday: "short", day: "numeric", month: "short",
+  })
+  const dateById = new Map((dates ?? []).map((row) => [row.id, row]))
+  const scopedIds = new Set(visibleScopes.map((s) => s.id))
+  const dayByTicketType: Record<string, TicketPickerDay> = {}
+  for (const scope of visibleScopes) {
+    const date = dateById.get(scope.admission_date_id)
+    if (!date || Date.parse(date.ends_at) <= Date.now()) continue
+    dayByTicketType[scope.id] = { id: date.id, label: formatter.format(new Date(date.starts_at)), startsAt: date.starts_at }
+  }
+  return {
+    ticketTypes: ticketTypes.filter((type) => !scopedIds.has(type.id) || dayByTicketType[type.id]).map(mapCheckoutTicketType),
+    dayByTicketType,
+  }
 }
 
 function pickerUrl(eventSlug: string, cart: string, flag?: string): string {

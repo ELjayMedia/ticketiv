@@ -81,6 +81,7 @@ function outcomeToStatus(outcome: string): ValidateQrCodeResult["status"] {
     case "duplicate":   return "duplicate"
     case "not_found":   return "not_found"
     case "wrong_event": return "wrong_event"
+    case "wrong_day":   return "wrong_day"
     case "revoked":     return "revoked"
     case "refunded":    return "refunded"
     case "transferred": return "transferred"
@@ -448,8 +449,10 @@ export async function loadScannerManifest(eventId: string, userId: string, since
 
   let query = supabase
     .from("order_items")
-    .select("id, ticket_code, ticket_type_id, status, checked_in_at, ticket_types!inner(event_id), orders!inner(status)")
+    .select("id, ticket_code, ticket_type_id, status, checked_in_at, ticket_types!inner(event_id, admission_date_id), orders!inner(status)")
     .eq("ticket_types.event_id", eventId)
+    // Day-specific QR tickets require an online check of the session window.
+    .is("ticket_types.admission_date_id", null)
     .eq("orders.status", "paid")
     .not("status", "in", "(revoked,refunded)")
 
@@ -483,8 +486,10 @@ export async function loadScannerManifestForDevice(
 
   let query = admin
     .from("order_items")
-    .select("id, ticket_code, ticket_type_id, status, checked_in_at, ticket_types!inner(event_id), orders!inner(status)")
+    .select("id, ticket_code, ticket_type_id, status, checked_in_at, ticket_types!inner(event_id, admission_date_id), orders!inner(status)")
     .eq("ticket_types.event_id", eventId)
+    // Day-specific QR tickets require an online check of the session window.
+    .is("ticket_types.admission_date_id", null)
     .eq("orders.status", "paid")
     .not("status", "in", "(revoked,refunded)")
 
