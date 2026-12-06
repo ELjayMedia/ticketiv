@@ -17,6 +17,7 @@ declare
   fixture_order_id uuid := gen_random_uuid();
   first_item uuid := gen_random_uuid();
   second_item uuid := gen_random_uuid();
+  expired_item uuid := gen_random_uuid();
   scanner_id uuid := gen_random_uuid();
   first_code text := 'DAY1-' || suffix;
   second_code text := 'DAY2-' || suffix;
@@ -73,8 +74,14 @@ begin
   insert into public.order_items(id,order_id,ticket_type_id,ticket_code,status) values
     (first_item,fixture_order_id,first_type,first_code,'issued'),
     (second_item,fixture_order_id,second_type,second_code,'issued'),
-    (gen_random_uuid(),fixture_order_id,expired_type,expired_code,'issued');
+    (expired_item,fixture_order_id,expired_type,expired_code,'issued');
   update public.orders set status='paid' where id = fixture_order_id;
+
+  -- Scan the persisted QR codes, not the pre-insert values: the database
+  -- normalizes ticket codes on write, just as it does for real tickets.
+  select ticket_code into strict first_code from public.order_items where id = first_item;
+  select ticket_code into strict second_code from public.order_items where id = second_item;
+  select ticket_code into strict expired_code from public.order_items where id = expired_item;
 
   perform set_config('request.jwt.claims','{"role":"service_role"}',true);
 
