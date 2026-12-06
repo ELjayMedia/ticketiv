@@ -54,7 +54,7 @@ export async function deliverTicketsForOrder(
 
     const { data: items } = await admin
       .from("order_items")
-      .select("id, ticket_type_id, status, ticket_types(name, event_id, events(title, starts_at, ends_at, tz, venues(tz)))")
+      .select("id, ticket_type_id, status, ticket_types(name, event_id, events(title, starts_at, ends_at, tz, venues(name, tz)))")
       .eq("order_id", orderId)
       .in("status", ["issued", "checked_in", "transferred"])
 
@@ -130,6 +130,7 @@ export async function deliverTicketsForOrder(
         eventName: event?.title ?? "your event",
         // The event's time as the clock reads where it happens.
         eventDate: start ? formatInTimeZone(start, { dateStyle: "medium", timeStyle: "short" }, eventTimeZone(event?.tz, event?.venues?.tz), "en-SZ") : "",
+        venueName: event?.venues?.name ?? undefined,
         ticketType: ticketType?.name ?? "General",
         ticketCount: issued.length,
         totalLabel: moneySzl(order.total_cents ?? 0, order.currency ?? "SZL"),
