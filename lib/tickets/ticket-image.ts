@@ -1,11 +1,12 @@
 /**
  * Renders the shareable ticket image (portrait card) for WhatsApp / email.
- * Drawn on a canvas in the browser so it needs no extra dependencies and
- * works with any cover format the browser can decode.
+ * Drawn on a canvas in the browser so it needs no extra dependencies.
  *
- * Layout: cover image, title, date/venue, a tear line, then the QR beside
- * holder / ticket / order details. This is deliberately not the printed
- * strip (`TicketPrintCard`): a tall card reads better in a chat thread.
+ * Layout — Option A "Stub", portrait: a violet event half (type, title,
+ * date / time / holder, venue), a dashed tear line with half-circle
+ * notches, then a white stub with a large QR, the short code and order.
+ * The printed strip (`TicketPrintCard`) is the same design turned
+ * landscape; a tall card reads better in a chat thread.
  *
  * The QR is passed in as the SVG markup already rendered on the page, so
  * the image always encodes exactly what the gate scanner expects.
@@ -21,7 +22,6 @@ export interface TicketImageData {
   typeLabel: string;
   orderNumber: string;
   shortCode: string;
-  coverUrl: string | null;
   qrSvg: string;
 }
 
@@ -30,163 +30,152 @@ export const TICKET_IMAGE_WIDTH = 1240;
 export const TICKET_IMAGE_HEIGHT = 1748;
 
 const INK = "#0a0a0c";
-const INK_2 = "#2a2a2e";
 const INK_3 = "#6e6c70";
-const LINE = "#ececea";
 const LINE_2 = "#d8d6d3";
+const SURFACE_2 = "#f3f1ee";
 const ACCENT = "#6b3fbd";
 const SANS = '"Inter Tight Variable", "Inter Tight", "Inter", system-ui, sans-serif';
 const MONO = '"JetBrains Mono Variable", "JetBrains Mono", ui-monospace, Menlo, monospace';
 
 export async function renderTicketImage(data: TicketImageData): Promise<Blob> {
   await loadFonts();
-  const [cover, qr] = await Promise.all([
-    data.coverUrl ? loadImage(data.coverUrl, true).catch(() => null) : Promise.resolve(null),
-    loadImage(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(data.qrSvg)}`, false),
-  ]);
-
-  try {
-    return await toPng(draw(data, cover, qr));
-  } catch {
-    // A cover served without CORS headers taints the canvas; retry without it
-    // so the attendee still gets a scannable ticket.
-    return toPng(draw(data, null, qr));
-  }
+  const qr = await loadImage(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(data.qrSvg)}`);
+  return toPng(draw(data, qr));
 }
 
-function draw(
-  d: TicketImageData,
-  cover: HTMLImageElement | null,
-  qr: HTMLImageElement,
-): HTMLCanvasElement {
+function draw(d: TicketImageData, qr: HTMLImageElement): HTMLCanvasElement {
   const W = TICKET_IMAGE_WIDTH;
   const H = TICKET_IMAGE_HEIGHT;
-  const P = 84;
+  const P = 72; // page margin around the ticket
+  const PAD = 64; // padding inside the ticket
+  const FOOTER = 96;
+  const NOTCH = 34;
   const canvas = document.createElement("canvas");
   canvas.width = W;
   canvas.height = H;
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas is not available");
 
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, W, H);
+  const cardX = P;
+  const cardW = W - P * 2;
+  const cardY = P;
+  const cardH = H - P - FOOTER - cardY;
+  const innerX = cardX + PAD;
+  const innerW = cardW - PAD * 2;
 
-  // Cover (16:9, rounded)
-  const coverW = W - P * 2;
-  const coverH = Math.round((coverW * 9) / 16);
+  ctx.fillStyle = SURFACE_2;
+  ctx.fillRect(0, 0, W, H);
+  ctx.textBaseline = "top";
+
+  // Measure the event half first so the seam sits just under it.
+  ctx.font = `900 108px ${SANS}`;
+  const titleLines = wrap(ctx, d.eventTitle.toUpperCase(), innerW, 2);
+  const fields: Array<[string, string]> = [];
+  if (d.dateLabel) fields.push(["Date", d.dateLabel]);
+  if (d.timeLabel) fields.push(["Time", d.timeLabel]);
+  if (d.holderName) fields.push(["Holder", d.holderName]);
+  const where = [d.venueName, d.venueAddress].filter(Boolean).join(", ");
+  const headH =
+    PAD + 34 + 28 + titleLines.length * 100 + 32 + (fields.length ? 96 : 0) + (where ? 52 : 0) + PAD - 16;
+  const seamY = cardY + headH;
+
+  // Card: white, with the event half in violet.
   ctx.save();
-  roundRect(ctx, P, P, coverW, coverH, 36);
+  roundRect(ctx, cardX, cardY, cardW, cardH, 44);
   ctx.clip();
-  if (cover) {
-    drawCover(ctx, cover, P, P, coverW, coverH);
-  } else {
-    const g = ctx.createLinearGradient(P, P, P + coverW, P + coverH);
-    g.addColorStop(0, INK);
-    g.addColorStop(1, ACCENT);
-    ctx.fillStyle = g;
-    ctx.fillRect(P, P, coverW, coverH);
-  }
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(cardX, cardY, cardW, cardH);
+  ctx.fillStyle = ACCENT;
+  ctx.fillRect(cardX, cardY, cardW, headH);
   ctx.restore();
 
-  // Title (max two lines)
-  let y = P + coverH + 64;
-  ctx.fillStyle = INK;
-  ctx.textBaseline = "top";
-  ctx.font = `800 76px ${SANS}`;
-  for (const line of wrap(ctx, d.eventTitle, coverW, 2)) {
-    ctx.fillText(line, P, y);
-    y += 86;
+  // Event half
+  let y = cardY + PAD;
+  ctx.fillStyle = "rgba(255,255,255,0.85)";
+  ctx.font = `600 28px ${MONO}`;
+  setLetterSpacing(ctx, "3px");
+  ctx.fillText(fit(ctx, d.typeLabel.toUpperCase(), innerW), innerX, y);
+  setLetterSpacing(ctx, "0px");
+  y += 34 + 28;
+
+  ctx.fillStyle = "#ffffff";
+  ctx.font = `900 108px ${SANS}`;
+  for (const line of titleLines) {
+    ctx.fillText(line, innerX, y);
+    y += 100;
+  }
+  y += 32;
+
+  if (fields.length) {
+    let fx = innerX;
+    const colW = Math.floor(innerW / fields.length);
+    for (const [label, value] of fields) {
+      ctx.font = `500 26px ${SANS}`;
+      ctx.fillStyle = "rgba(255,255,255,0.75)";
+      ctx.fillText(label, fx, y);
+      ctx.font = `700 38px ${SANS}`;
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText(fit(ctx, value, colW - 28), fx, y + 36);
+      fx += colW;
+    }
+    y += 96;
+  }
+  if (where) {
+    ctx.font = `500 32px ${SANS}`;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(fit(ctx, where, innerW), innerX, y);
   }
 
-  // Date · time, then venue
-  y += 8;
-  ctx.font = `600 30px ${MONO}`;
-  ctx.fillStyle = INK_2;
-  const when = [d.dateLabel.toUpperCase(), d.timeLabel].filter(Boolean).join(" · ");
-  ctx.fillText(fit(ctx, when, coverW), P, y);
-  y += 46;
-  const where = [d.venueName, d.venueAddress].filter(Boolean).join(", ");
-  ctx.fillStyle = INK_3;
-  ctx.fillText(fit(ctx, where.toUpperCase(), coverW), P, y);
-  y += 72;
-
-  // Tear line
+  // Tear line + notches (punched out in the page colour)
   ctx.save();
   ctx.strokeStyle = LINE_2;
-  ctx.lineWidth = 4;
-  ctx.setLineDash([16, 12]);
+  ctx.lineWidth = 5;
+  ctx.setLineDash([18, 14]);
   ctx.beginPath();
-  ctx.moveTo(P, y);
-  ctx.lineTo(W - P, y);
+  ctx.moveTo(cardX + NOTCH + 20, seamY);
+  ctx.lineTo(cardX + cardW - NOTCH - 20, seamY);
   ctx.stroke();
   ctx.restore();
-  y += 56;
+  ctx.fillStyle = SURFACE_2;
+  for (const cx of [cardX, cardX + cardW]) {
+    ctx.beginPath();
+    ctx.arc(cx, seamY, NOTCH, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
-  // QR block
-  const qrSize = 500;
-  ctx.save();
-  roundRect(ctx, P, y, qrSize, qrSize, 28);
-  ctx.fillStyle = "#ffffff";
-  ctx.fill();
-  ctx.strokeStyle = LINE;
-  ctx.lineWidth = 3;
-  ctx.stroke();
-  ctx.restore();
-  ctx.drawImage(qr, P + 26, y + 26, qrSize - 52, qrSize - 52);
+  // QR stub: QR as large as the remaining space allows, centred.
+  const stubTop = seamY + 56;
+  const stubBottom = cardY + cardH - PAD;
+  const textBlock = 150;
+  const qrSize = Math.max(360, Math.min(680, stubBottom - stubTop - textBlock));
+  const qrX = Math.round((W - qrSize) / 2);
+  ctx.drawImage(qr, qrX, stubTop, qrSize, qrSize);
 
-  // Details column
-  const colX = P + qrSize + 56;
-  const colW = W - P - colX;
-  let cy = y + 12;
-  const field = (label: string, value: string) => {
-    ctx.font = `500 24px ${SANS}`;
-    ctx.fillStyle = INK_3;
-    setLetterSpacing(ctx, "2px");
-    ctx.fillText(label.toUpperCase(), colX, cy);
-    setLetterSpacing(ctx, "0px");
-    cy += 36;
-    ctx.font = `600 38px ${SANS}`;
-    ctx.fillStyle = INK;
-    for (const line of wrap(ctx, value, colW, 2)) {
-      ctx.fillText(line, colX, cy);
-      cy += 46;
-    }
-    cy += 30;
-  };
-  if (d.holderName) field("Holder", d.holderName);
-  field("Ticket", d.typeLabel);
-  ctx.font = `500 26px ${MONO}`;
+  let sy = stubTop + qrSize + 34;
+  ctx.textAlign = "center";
+  ctx.fillStyle = INK;
+  ctx.font = `700 48px ${MONO}`;
+  setLetterSpacing(ctx, "4px");
+  ctx.fillText(d.shortCode, W / 2, sy);
+  setLetterSpacing(ctx, "0px");
+  sy += 70;
+  ctx.font = `500 30px ${SANS}`;
   ctx.fillStyle = INK_3;
-  ctx.fillText(fit(ctx, `#${d.orderNumber} · ${d.shortCode}`, colW), colX, cy);
+  ctx.fillText(fit(ctx, `Order #${d.orderNumber}`, innerW), W / 2, sy);
 
   // Footer
   ctx.textBaseline = "alphabetic";
-  ctx.font = `500 24px ${SANS}`;
+  ctx.textAlign = "left";
+  ctx.font = `500 26px ${SANS}`;
   ctx.fillStyle = INK_3;
-  ctx.fillText("Show this QR at the gate · one entry per ticket", P, H - P);
-  ctx.font = `600 24px ${MONO}`;
+  ctx.fillText("Show this QR at the gate · one entry per ticket", P, H - 44);
+  ctx.font = `600 26px ${MONO}`;
   ctx.fillStyle = ACCENT;
   ctx.textAlign = "right";
-  ctx.fillText("ticketiv.app", W - P, H - P);
+  ctx.fillText("ticketiv.app", W - P, H - 44);
   ctx.textAlign = "left";
 
   return canvas;
-}
-
-function drawCover(
-  ctx: CanvasRenderingContext2D,
-  img: HTMLImageElement,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-) {
-  const scale = Math.max(w / img.naturalWidth, h / img.naturalHeight);
-  const sw = w / scale;
-  const sh = h / scale;
-  const sx = (img.naturalWidth - sw) / 2;
-  const sy = (img.naturalHeight - sh) / 2;
-  ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
 }
 
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
@@ -251,16 +240,15 @@ function setLetterSpacing(ctx: CanvasRenderingContext2D, value: string) {
 async function loadFonts() {
   if (typeof document === "undefined" || !document.fonts) return;
   await Promise.all([
-    document.fonts.load(`800 76px ${SANS}`),
-    document.fonts.load(`600 38px ${SANS}`),
-    document.fonts.load(`600 30px ${MONO}`),
+    document.fonts.load(`900 108px ${SANS}`),
+    document.fonts.load(`700 38px ${SANS}`),
+    document.fonts.load(`700 48px ${MONO}`),
   ]).catch(() => undefined);
 }
 
-function loadImage(src: string, crossOrigin: boolean): Promise<HTMLImageElement> {
+function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
-    if (crossOrigin) img.crossOrigin = "anonymous";
     img.decoding = "async";
     img.onload = () => resolve(img);
     img.onerror = () => reject(new Error(`Could not load ${src.slice(0, 60)}`));

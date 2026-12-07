@@ -25,10 +25,11 @@ import {
 /* ──────────────────────────────────────────────────────────────
  * `/tickets/[id]` — QR ticket view ("Immersive")
  *
- * The event cover is the hero: blurred across the whole screen, with a
- * sharp framed copy in the middle and a white QR stub below. Everything
- * the gate needs (image, title, date, venue, holder, type, QR) fits one
- * phone screen; secondary actions live in the "More" sheet.
+ * Option A "Stub": the event cover is blurred across the whole screen
+ * behind a perforated ticket: a violet event half (title, date, time,
+ * holder, venue), a dashed tear line, and a white QR stub. It stacks on
+ * phones and turns into a landscape strip from md up. Everything the
+ * gate needs fits one phone screen; secondary actions live in "More".
  *
  * Print renders `TicketPrintCard` (a landscape ticket strip) instead,
  * and "Send ticket" shares a portrait ticket card PNG for WhatsApp / email.
@@ -224,7 +225,6 @@ export function TicketView({ ticket: singleTicket, tickets, initialTicketId }: T
       typeLabel: ticket.typeLabel,
       orderNumber: ticket.orderNumber,
       shortCode: shortTicketCode(ticket.qrCode),
-      coverUrl: ticket.eventPhoto || null,
       qrSvg: new XMLSerializer().serializeToString(svg),
     });
     const slug = ticket.eventTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "event";
@@ -424,12 +424,11 @@ export function TicketView({ ticket: singleTicket, tickets, initialTicketId }: T
     const isActive = index === activeIndex;
     const itemBadge = STATUS_BADGE[displayStatus(item)];
     const itemCanAct = displayStatus(item) === "issued";
-    const itemWhen = [item.dateLabel.toUpperCase(), item.timeLabel].filter(Boolean).join(" · ");
     const itemMapsUrl = `https://www.google.com/maps/search/${encodeURIComponent(`${item.venueName} ${item.venueAddress}`)}`;
     const next = stacked && index < list.length - 1 ? index + 1 : null;
 
     return (
-        <div className={`mx-auto flex max-w-[440px] flex-col pb-[max(env(safe-area-inset-bottom),16px)] pt-[max(env(safe-area-inset-top),12px)] ${stacked ? "h-dvh" : "min-h-dvh"}`}>
+        <div className={`mx-auto flex max-w-[440px] flex-col md:max-w-[800px] pb-[max(env(safe-area-inset-bottom),16px)] pt-[max(env(safe-area-inset-top),12px)] ${stacked ? "h-dvh" : "min-h-dvh"}`}>
           {/* Top bar */}
           <header className="flex items-center gap-2.5 px-4 pb-2.5 pt-1">
             <Link
@@ -460,64 +459,63 @@ export function TicketView({ ticket: singleTicket, tickets, initialTicketId }: T
             )}
           </header>
 
-          {/* Sharp framed cover */}
-          <div className="px-7 pt-1">
-            <img
-              src={item.eventPhoto}
-              alt={`${item.eventTitle} cover`}
-              className="h-[clamp(96px,calc(100dvh-470px),260px)] w-full rounded-[18px] object-cover shadow-[0_30px_50px_-12px_rgba(0,0,0,0.6)] ring-1 ring-white/15"
-            />
-          </div>
-
-          {/* Title + when/where */}
-          <div className="px-5 pb-3 pt-3.5 text-center">
-            <h1 className="line-clamp-2 text-[28px] font-extrabold leading-[1.05] tracking-[-0.02em]">
-              {item.eventTitle}
-            </h1>
-            <p className="mt-1.5 font-mono text-[12px] font-semibold opacity-90">
-              {itemWhen}
-              {" · "}
+          {/* Option A "Stub": violet event half, perforation, white QR stub.
+              Stacks on phones; becomes a landscape strip from md up. */}
+          <div className="mx-4 flex flex-col [filter:drop-shadow(0_20px_28px_rgba(0,0,0,0.45))] md:flex-row">
+            <div className="ticket-stub-head flex min-w-0 flex-col gap-2.5 rounded-t-[20px] bg-accent px-5 pb-5 pt-4 text-white md:flex-1 md:justify-center md:rounded-l-[20px] md:rounded-tr-none md:p-7">
+              <span className="font-mono text-[11px] uppercase tracking-wider opacity-85">
+                {item.typeLabel}
+                {stacked ? ` · ${item.positionLabel}` : ""}
+              </span>
+              <h1 className="line-clamp-2 font-[family-name:var(--font-display)] text-[34px] font-black uppercase leading-[0.95] tracking-[-0.01em] md:text-[48px]">
+                {item.eventTitle}
+              </h1>
+              <div className="flex flex-wrap gap-x-5 gap-y-1.5 text-[13px] md:text-[14px]">
+                {item.dateLabel && <HeadField label="Date" value={item.dateLabel} />}
+                {item.timeLabel && <HeadField label="Time" value={item.timeLabel} />}
+                {item.holderName && <HeadField label="Holder" value={item.holderName} />}
+              </div>
               <a
                 href={itemMapsUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="underline decoration-white/40 underline-offset-[3px] hover:decoration-white"
+                className="inline-flex items-center gap-1 self-start text-[13px] underline decoration-white/40 underline-offset-[3px] hover:decoration-white"
               >
-                {item.venueName.toUpperCase()}
+                <Icon name="pin" size={13} />
+                {[item.venueName, item.venueAddress].filter(Boolean).join(", ")}
               </a>
-            </p>
-          </div>
+            </div>
 
-          {/* White stub */}
-          <div className="mx-4 rounded-[20px] bg-surface p-3.5 text-ink shadow-[0_20px_40px_-12px_rgba(0,0,0,0.5)]">
-            {item.isValid ? (
-              <div className="flex items-center gap-3.5">
-                <TicketQrCode
-                  value={item.qrCode}
-                  label={`Ticket QR code for ${item.eventTitle}`}
-                  size={136}
-                  className="shrink-0 rounded-[10px] p-1.5"
-                />
-                <div className="flex min-w-0 flex-col gap-2">
-                  <Chip variant={itemBadge.chip.variant} size="sm" className={`self-start ${itemBadge.chip.className ?? ""}`}>
+            {/* Perforation */}
+            <div aria-hidden className="mx-3 border-t-2 border-dashed border-line-2 bg-surface md:mx-0 md:my-3 md:border-l-2 md:border-t-0" />
+
+            <div className="ticket-stub-body flex flex-col items-center gap-2 rounded-b-[20px] bg-surface px-5 pb-4 pt-4 text-ink md:w-[250px] md:shrink-0 md:justify-center md:rounded-r-[20px] md:rounded-bl-none">
+              {item.isValid ? (
+                <>
+                  <TicketQrCode
+                    value={item.qrCode}
+                    label={`Ticket QR code for ${item.eventTitle}`}
+                    size={400}
+                    className="w-[clamp(128px,calc(100dvh-540px),200px)] rounded-[10px] p-1.5 md:w-[180px] [&_svg]:h-auto [&_svg]:w-full"
+                  />
+                  <span className="font-mono text-[14px] font-semibold tracking-[0.06em]">
+                    {shortTicketCode(item.qrCode)}
+                  </span>
+                  <span className="font-mono text-[11px] text-ink-3">#{item.orderNumber}</span>
+                  <Chip variant={itemBadge.chip.variant} size="sm" className={itemBadge.chip.className}>
                     {itemBadge.headline}
                   </Chip>
-                  {item.holderName && <StubField label="Holder" value={item.holderName} />}
-                  <StubField label="Ticket" value={item.typeLabel} />
-                  <span className="font-mono text-[11px] tracking-[0.04em] text-ink-3">
-                    #{item.orderNumber} · {shortTicketCode(item.qrCode)}
-                  </span>
+                </>
+              ) : (
+                <div className="py-2 text-center" role="status">
+                  <Chip variant={itemBadge.chip.variant} size="sm" className={itemBadge.chip.className}>
+                    {itemBadge.chip.label}
+                  </Chip>
+                  <p className="mx-auto mt-2 max-w-[280px] text-[15px] font-semibold">{itemBadge.headline}</p>
+                  <p className="mx-auto mt-1 max-w-[280px] text-[12px] text-ink-3">{itemBadge.copy}</p>
                 </div>
-              </div>
-            ) : (
-              <div className="py-2 text-center" role="status">
-                <Chip variant={itemBadge.chip.variant} size="sm" className={itemBadge.chip.className}>
-                  {itemBadge.chip.label}
-                </Chip>
-                <p className="mx-auto mt-2 max-w-[280px] text-[15px] font-semibold">{itemBadge.headline}</p>
-                <p className="mx-auto mt-1 max-w-[280px] text-[12px] text-ink-3">{itemBadge.copy}</p>
-              </div>
-            )}
+              )}
+            </div>
           </div>
 
           {/* One status line: offline copy, wallet, send (the ticket in view) */}
@@ -745,11 +743,11 @@ export function TicketView({ ticket: singleTicket, tickets, initialTicketId }: T
   );
 }
 
-function StubField({ label, value }: { label: string; value: string }) {
+function HeadField({ label, value }: { label: string; value: string }) {
   return (
-    <div className="min-w-0">
-      <span className="text-label">{label}</span>
-      <span className="mt-0.5 block truncate text-[14px] font-semibold">{value}</span>
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <span className="text-[11px] opacity-75">{label}</span>
+      <span className="truncate font-semibold">{value}</span>
     </div>
   );
 }

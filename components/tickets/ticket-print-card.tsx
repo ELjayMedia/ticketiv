@@ -3,12 +3,12 @@ import { TicketQrCode } from "@/components/tickets/ticket-qr-code";
 import type { TicketViewProp } from "@/lib/mappers/tickets";
 
 /* ──────────────────────────────────────────────────────────────
- * Printable ticket — a landscape "festival stub" strip.
+ * Printable ticket — Option A "Stub", A4 portrait.
  *
- * The event cover fills the left with the details over a dark fade;
- * a dashed tear line with notches separates the white QR stub on the
- * right. Printed at the top of an A4 page (190 × 72 mm) so it can be
- * cut out along the edges.
+ * A white landscape strip (190 × 72 mm) with a violet edge on the event
+ * half, a dashed tear line with notches, and the QR stub on the right.
+ * Mostly white so it prints cleanly in black and white and uses little
+ * ink. Below it: a cut hint and the entry rules.
  *
  * Hidden on screen and shown only by `@media print` (see the style
  * block in TicketView). The shared image (`renderTicketImage`) uses its
@@ -34,53 +34,71 @@ export const TicketPrintCard = React.forwardRef<
       ref={ref}
       id={TICKET_PRINT_ID}
       aria-hidden
-      className="hidden h-[72mm] w-[190mm] overflow-hidden rounded-[4mm] border border-line-2 bg-white text-ink [print-color-adjust:exact] [-webkit-print-color-adjust:exact] print:flex"
+      className="hidden w-[190mm] flex-col gap-[5mm] text-ink [print-color-adjust:exact] [-webkit-print-color-adjust:exact] print:flex"
     >
-      {/* Cover + details */}
-      <div className="relative min-w-0 flex-1 bg-ink">
-        <img src={ticket.eventPhoto} alt="" className="absolute inset-0 h-full w-full object-cover" />
-        <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(10,10,12,0.92)_0%,rgba(10,10,12,0.72)_50%,rgba(10,10,12,0.15)_88%)]" />
-        <div className="relative flex h-full flex-col justify-between p-[7mm] text-white">
-          <div className="font-mono text-[7pt] tracking-[0.14em] opacity-80">TICKETIV · ADMIT ONE</div>
-          <div className="max-w-[95mm]">
-            <div className="line-clamp-2 text-[24pt] font-black uppercase leading-[0.95]">
+      <div className="flex items-baseline justify-between text-[9pt] text-ink-3">
+        <span className="text-[12pt] font-bold text-ink">ticketiv</span>
+        <span>{ticket.positionLabel} · Order #{ticket.orderNumber}</span>
+      </div>
+
+      <div className="flex h-[72mm] overflow-hidden rounded-[4mm] border-[0.4mm] border-ink bg-white">
+        {/* Event half */}
+        <div className="flex min-w-0 flex-1 flex-col justify-between border-l-[6mm] border-accent p-[6mm]">
+          <div className="font-mono text-[8pt] uppercase tracking-[0.12em] text-ink-3">
+            Admit one · {ticket.typeLabel}
+          </div>
+          <div>
+            <div className="line-clamp-2 font-[family-name:var(--font-display)] text-[26pt] font-black uppercase leading-[0.95]">
               {ticket.eventTitle}
             </div>
-            <div className="mt-[2.5mm] font-mono text-[10pt] font-bold">{when}</div>
-            {where && <div className="mt-[1mm] font-mono text-[8pt] uppercase opacity-85">{where}</div>}
+            <div className="mt-[2.5mm] text-[11pt] font-semibold">{when}</div>
+            {where && <div className="mt-[1mm] text-[10pt] text-ink-2">{where}</div>}
           </div>
           <div className="flex gap-[10mm]">
             {ticket.holderName && <StripField label="Holder" value={ticket.holderName} />}
             <StripField label="Ticket" value={ticket.typeLabel} />
           </div>
         </div>
+
+        {/* Tear line with notches */}
+        <div className="relative w-0 border-l-[0.4mm] border-dashed border-ink">
+          <span className="absolute -left-[3mm] -top-[3mm] h-[6mm] w-[6mm] rounded-full border-[0.4mm] border-ink bg-white" />
+          <span className="absolute -bottom-[3mm] -left-[3mm] h-[6mm] w-[6mm] rounded-full border-[0.4mm] border-ink bg-white" />
+        </div>
+
+        {/* QR stub */}
+        <div className="flex w-[56mm] shrink-0 flex-col items-center justify-center gap-[2mm]">
+          <div className="text-[8pt] font-semibold uppercase tracking-[0.08em] text-ink-3">
+            {ticket.isValid ? "Scan at gate" : "Not valid for entry"}
+          </div>
+          {ticket.isValid ? (
+            <TicketQrCode
+              value={ticket.qrCode}
+              label={`Ticket QR code for ${ticket.eventTitle}`}
+              size={512}
+              className="w-[42mm] rounded-[2mm] p-[1.5mm] [&_svg]:h-auto [&_svg]:w-full"
+            />
+          ) : (
+            <div className="h-[42mm] w-[42mm] rounded-[2mm] border border-dashed border-line-2" />
+          )}
+          {ticket.isValid && (
+            <div className="font-mono text-[10pt] font-semibold tracking-[0.06em]">
+              {shortTicketCode(ticket.qrCode)}
+            </div>
+          )}
+        </div>
       </div>
 
-      {/* Tear line with notches */}
-      <div className="relative w-0 border-l-2 border-dashed border-line-2">
-        <span className="absolute -left-[3mm] -top-[3mm] h-[6mm] w-[6mm] rounded-full border border-line-2 bg-white" />
-        <span className="absolute -bottom-[3mm] -left-[3mm] h-[6mm] w-[6mm] rounded-full border border-line-2 bg-white" />
+      <div className="border-t border-dashed border-ink-4 pt-[2mm] text-center text-[9pt] text-ink-3">
+        Cut along the edge, or bring the whole page
       </div>
 
-      {/* QR stub */}
-      <div className="flex w-[56mm] shrink-0 flex-col items-center justify-center gap-[2.5mm]">
-        <div className="text-[6.5pt] font-medium uppercase tracking-[0.08em] text-ink-3">
-          {ticket.isValid ? "Scan at gate" : "Not valid for entry"}
-        </div>
-        {ticket.isValid ? (
-          <TicketQrCode
-            value={ticket.qrCode}
-            label={`Ticket QR code for ${ticket.eventTitle}`}
-            size={512}
-            className="w-[42mm] rounded-[2.5mm] border border-line p-[2mm] [&_svg]:h-auto [&_svg]:w-full"
-          />
-        ) : (
-          <div className="h-[42mm] w-[42mm] rounded-[2.5mm] border border-dashed border-line-2" />
-        )}
-        <div className="font-mono text-[7.5pt] text-ink-3">
-          #{ticket.orderNumber}
-          {ticket.isValid ? ` · ${shortTicketCode(ticket.qrCode)}` : ""}
-        </div>
+      <div className="flex flex-col gap-[1.5mm] text-[10.5pt] leading-[1.45] text-ink-2">
+        <div className="font-bold text-ink">Good to know</div>
+        <div>One entry per QR code. The first scan is the one that counts, so keep it private.</div>
+        <div>Bring ID matching the holder name if the organiser asks for it.</div>
+        <div>Times are local to the venue. Lost this page? Open your tickets at ticketiv.app/tickets.</div>
+        <div>Printing in black and white is fine.</div>
       </div>
     </div>
   );
@@ -89,8 +107,8 @@ export const TicketPrintCard = React.forwardRef<
 function StripField({ label, value }: { label: string; value: string }) {
   return (
     <div className="min-w-0">
-      <div className="font-mono text-[6pt] tracking-[0.1em] uppercase opacity-65">{label}</div>
-      <div className="max-w-[60mm] truncate text-[10.5pt] font-bold">{value}</div>
+      <div className="font-mono text-[7.5pt] uppercase tracking-[0.1em] text-ink-3">{label}</div>
+      <div className="max-w-[60mm] truncate text-[11pt] font-bold">{value}</div>
     </div>
   );
 }
