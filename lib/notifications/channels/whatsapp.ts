@@ -91,7 +91,8 @@ async function sendViaMetaCloud(message: WhatsAppMessage, accessToken: string, e
         template: {
           name: template,
           language: { code: env.WHATSAPP_TEMPLATE_LANG?.trim() || "en" },
-          components: [{ type: "body", parameters: [{ type: "text", text: message.body }] }],
+          // Template variables must be single-line. Keep the rendered layout in plain-text sends.
+          components: [{ type: "body", parameters: [{ type: "text", text: message.body.replace(/\s+/gu, " ").trim() }] }],
         },
       }
     : {
