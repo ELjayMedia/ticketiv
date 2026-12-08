@@ -27,6 +27,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+      statuses: read
     outputs:
       digest: ${{ steps.image.outputs.digest }}
     steps:
@@ -37,18 +38,42 @@ jobs:
         with:
           node-version: 22
       - name: Require verified UAT schema and public configuration
+        # VM1's ticketiv-uat-migrator applies migrations merged to uat and posts the commit status
+        # ticketiv-uat/db-migrations with the verified fingerprint. UAT_SCHEMA_FINGERPRINT remains a
+        # manual override for a SHA the migrator has not seen (for example a dispatch of an older commit).
         env:
           SCHEMA_FINGERPRINT: ${{ vars.UAT_SCHEMA_FINGERPRINT }}
           PUBLIC_KEY: ${{ vars.UAT_SUPABASE_PUBLIC_KEY }}
           SECRETS_ISOLATED: ${{ vars.CICD_SECRETS_ISOLATED }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           test "$SECRETS_ISOLATED" = true || { echo "::error::Move production repository secrets into branch-restricted environments before enabling UAT deployment."; exit 1; }
           test -n "$PUBLIC_KEY" || { echo "::error::Missing UAT public build configuration."; exit 1; }
-          test "$(node scripts/ci/schema-fingerprint.mjs)" = "$SCHEMA_FINGERPRINT" || {
-            echo '::error::Apply and verify reviewed UAT database migrations before updating UAT_SCHEMA_FINGERPRINT.'
-            exit 1
-          }
+          want="$(node scripts/ci/schema-fingerprint.mjs)"
+          if [ "$want" = "${SCHEMA_FINGERPRINT:-}" ]; then
+            echo "UAT_SCHEMA_FINGERPRINT override matches $want."
+            exit 0
+          fi
+          echo "Waiting for ticketiv-uat/db-migrations on $GITHUB_SHA (expected fingerprint $want)."
+          deadline=$((SECONDS + 1200))
+          while :; do
+            result="$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+              "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/statuses?per_page=100" \
+              | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{const s=JSON.parse(d).find(x=>x.context==="ticketiv-uat/db-migrations");process.stdout.write(s?`${s.state}\t${s.description||""}`:"none\t")})' || echo "unavailable")"
+            state="${result%%$'\t'*}"; description="${result#*$'\t'}"
+            case "$state" in
+              success)
+                [ "$description" = "UAT schema $want" ] && { echo "UAT database verified: $description"; exit 0; }
+                echo "::error::UAT migrator verified a different fingerprint ($description); expected $want."
+                exit 1 ;;
+              failure|error)
+                echo "::error::UAT database migrations need attention: $description (journal: /srv/eljaymedia/ops/ticketiv-uat-migrator/journal.jsonl on VM1)."
+                exit 1 ;;
+            esac
+            [ "$SECONDS" -lt "$deadline" ] || { echo "::error::Timed out waiting for the UAT migrator (last state: $state). Check ticketiv-uat-migrator.timer on VM1."; exit 1; }
+            sleep 20
+          done
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
