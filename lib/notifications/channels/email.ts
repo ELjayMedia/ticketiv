@@ -2,6 +2,8 @@ import "server-only"
 
 import { resolveIntegration } from "@/lib/integrations/runtime"
 
+import { uatEmailRecipientAllowed } from "./uat-recipient-guard"
+
 import type { ChannelResult } from "./types"
 
 // Email channel adapter. Resend is the first live provider; the interface is
@@ -26,6 +28,10 @@ export interface EmailMessage {
 }
 
 export async function sendEmail(message: EmailMessage): Promise<ChannelResult> {
+  // UAT holds real customer addresses copied from production: never email them.
+  if (!uatEmailRecipientAllowed(message.to)) {
+    return { status: "skipped", reason: "UAT: recipient is not on UAT_EMAIL_ALLOWLIST", provider: PROVIDER }
+  }
   const resolved = await resolveIntegration("resend")
   if (resolved.source === "off") {
     return { status: "skipped", reason: "Email is switched off in Integrations", provider: PROVIDER }
