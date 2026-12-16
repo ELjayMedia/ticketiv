@@ -111,6 +111,8 @@ export const MyTicketsViewSchema = z.object({
   // Canonical final occurrence end used for attendee/event lifecycle.
   // Optional during rolling deploys while the DB view migration lands.
   event_ends_at: z.string().datetime({ offset: true }).nullable().optional(),
+  // Fixed display date for day-specific tickets; optional during rolling deploy.
+  admission_starts_at: z.string().datetime({ offset: true }).nullable().optional(),
 })
 
 export type MyTicketsView = z.infer<typeof MyTicketsViewSchema>

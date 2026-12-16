@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { mapMyTickets } from "@/lib/mappers/tickets";
-import type { MyTicketsView } from "@/lib/schemas/views";
+import { formatEventDate, formatTimeRange } from "@/lib/format";
+import { mapMyTickets, mapTicketView } from "@/lib/mappers/tickets";
+import { MyTicketsViewSchema, type MyTicketsView } from "@/lib/schemas/views";
 
 const NOW = new Date("2026-08-09T10:00:00.000Z");
 
@@ -101,5 +102,40 @@ describe("mapMyTickets", () => {
     expect(result.featured?.ticketId).toBe("33333333-3333-4333-8333-333333333333");
     expect(result.past).toHaveLength(0);
     expect(result.counts).toEqual({ upcoming: 1, past: 0, transfers: 0 });
+  });
+});
+
+describe("mapTicketView admission display", () => {
+  it("displays each issued ticket's own admission session and keeps its QR", () => {
+    const firstStart = "2026-08-09T12:00:00.000Z";
+    const secondStart = "2026-08-09T22:30:00.000Z"; // 10 August in Eswatini
+    const first = MyTicketsViewSchema.parse(ticket({ admission_starts_at: firstStart }));
+    const second = MyTicketsViewSchema.parse(ticket({
+      order_item_id: "66666666-6666-4666-8666-666666666666",
+      ticket_code: "DAY-TWO-QR",
+      admission_starts_at: secondStart,
+    }));
+
+    const firstView = mapTicketView(first);
+    const secondView = mapTicketView(second);
+    expect(secondView.orderId).toBe(firstView.orderId);
+    expect(secondView.dateLabel).not.toBe(firstView.dateLabel);
+    expect(secondView).toMatchObject({
+      dateLabel: formatEventDate(new Date(secondStart)),
+      timeLabel: formatTimeRange(new Date(secondStart)),
+      qrCode: second.ticket_code,
+    });
+  });
+
+  it.each([null, undefined])("preserves the event date for an unscoped ticket (%s)", (admission_starts_at) => {
+    const row = MyTicketsViewSchema.parse(ticket({ admission_starts_at }));
+    expect(mapTicketView(row).dateLabel).toBe(formatEventDate(new Date(row.event_starts_at!)));
+  });
+
+  it("does not expose a QR for a checked-in day ticket", () => {
+    expect(mapTicketView(ticket({
+      admission_starts_at: "2026-08-10T13:00:00.000Z",
+      order_item_status: "checked_in",
+    })).qrCode).toBe("");
   });
 });
