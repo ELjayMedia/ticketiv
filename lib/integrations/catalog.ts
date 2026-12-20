@@ -182,6 +182,10 @@ export const INTEGRATIONS: readonly IntegrationDescriptor[] = [
       plain("WHATSAPP_PHONE_NUMBER_ID", true, { label: "Phone number ID", hint: "WhatsApp Manager › API setup › Phone number ID (digits)." }),
       plain("WHATSAPP_TEMPLATE", false, { label: "Template name", hint: "Approved template for messages outside the 24-hour window." }),
       plain("WHATSAPP_TEMPLATE_LANG", false, { label: "Template language", hint: "e.g. en or en_US. Defaults to en." }),
+      plain("WHATSAPP_TEMPLATE_HEADER", false, {
+        label: "Template header",
+        hint: "Set to image only if the approved template has an image header: the ticket card is sent in it.",
+      }),
     ],
   },
   {

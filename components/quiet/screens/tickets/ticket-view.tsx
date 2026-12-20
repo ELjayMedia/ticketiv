@@ -56,6 +56,19 @@ interface TicketViewProps {
   tickets?: TicketData[];
   /** Which ticket of `tickets` opens first. */
   initialTicketId?: string;
+  /**
+   * "guest" is someone who opened a forwarded ticket link (/t/{token}) and
+   * may not own the ticket or be signed in: owner-only actions (transfer,
+   * resell, offline copy, orders) are hidden and Back goes to `backHref`.
+   */
+  viewer?: "owner" | "guest";
+  backHref?: string;
+  backLabel?: string;
+  /**
+   * Wallet passes need a signer in /api/tickets/[id]/wallet, which isn't
+   * built yet. Keep the action hidden until a page passes true.
+   */
+  walletAvailable?: boolean;
 }
 
 type TicketData = TicketViewProp;
@@ -104,7 +117,16 @@ type OfflineUiState = {
   message?: string;
 };
 
-export function TicketView({ ticket: singleTicket, tickets, initialTicketId }: TicketViewProps) {
+export function TicketView({
+  ticket: singleTicket,
+  tickets,
+  initialTicketId,
+  viewer = "owner",
+  backHref = "/tickets",
+  backLabel = "Back to my tickets",
+  walletAvailable = false,
+}: TicketViewProps) {
+  const isOwner = viewer === "owner";
   const router = useRouter();
   const list = React.useMemo(
     () => (tickets?.length ? tickets : singleTicket ? [singleTicket] : []),
@@ -186,8 +208,39 @@ export function TicketView({ ticket: singleTicket, tickets, initialTicketId }: T
     };
   }, []);
 
+  // Keep the screen awake while a valid ticket is open, so it doesn't dim
+  // or lock in the gate queue. The browser drops the lock whenever the tab
+  // is hidden, so take it again when the page comes back.
+  const keepAwake = Boolean(ticket?.isValid);
   React.useEffect(() => {
-    if (!ticket?.isValid) {
+    if (!keepAwake) return;
+    const wakeLock = (navigator as Navigator & {
+      wakeLock?: { request(type: "screen"): Promise<{ release(): Promise<void> }> };
+    }).wakeLock;
+    if (!wakeLock) return;
+    let lock: { release(): Promise<void> } | null = null;
+    let cancelled = false;
+    const acquire = () => {
+      if (document.visibilityState !== "visible") return;
+      wakeLock
+        .request("screen")
+        .then((next) => {
+          if (cancelled) void next.release().catch(() => undefined);
+          else lock = next;
+        })
+        .catch(() => undefined); // Low battery mode or unsupported: nothing to do.
+    };
+    acquire();
+    document.addEventListener("visibilitychange", acquire);
+    return () => {
+      cancelled = true;
+      document.removeEventListener("visibilitychange", acquire);
+      void lock?.release().catch(() => undefined);
+    };
+  }, [keepAwake]);
+
+  React.useEffect(() => {
+    if (!ticket?.isValid || !isOwner) {
       setOfflineState({ phase: "idle" });
       return;
     }
@@ -210,7 +263,7 @@ export function TicketView({ ticket: singleTicket, tickets, initialTicketId }: T
     return () => {
       cancelled = true;
     };
-  }, [ticket?.id, ticket?.isValid, ticket?.offlineOwnerId]);
+  }, [ticket?.id, ticket?.isValid, ticket?.offlineOwnerId, isOwner]);
 
   const buildShareFile = React.useCallback(async (): Promise<File> => {
     const svg = printRef.current?.querySelector("svg");
@@ -388,16 +441,10 @@ export function TicketView({ ticket: singleTicket, tickets, initialTicketId }: T
         }
       }
 
-      // Not available — fall back to print so the user still gets a saved copy.
+      // Not available: say so and point at the other ways to keep a copy.
       const body = await res.json().catch(() => ({}));
-      setNotice(
-        body?.message ??
-          "Wallet export isn't available right now. Opening Print instead.",
-      );
-      setTimeout(() => {
-        setNotice(null);
-        window.print();
-      }, 1500);
+      setNotice(body?.message ?? "Wallet passes aren't available yet. Use Send or Print in More.");
+      setTimeout(() => setNotice(null), 3000);
     } catch {
       setNotice("Couldn't reach wallet service. Use Send or Print to keep a copy.");
       setTimeout(() => setNotice(null), 2500);
@@ -432,9 +479,9 @@ export function TicketView({ ticket: singleTicket, tickets, initialTicketId }: T
           {/* Top bar */}
           <header className="flex items-center gap-2.5 px-4 pb-2.5 pt-1">
             <Link
-              href="/tickets"
+              href={backHref}
               className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white/15 text-white backdrop-blur hover:bg-white/25"
-              aria-label="Back to my tickets"
+              aria-label={backLabel}
             >
               <Icon name="chevL" size={18} />
             </Link>
@@ -537,8 +584,8 @@ export function TicketView({ ticket: singleTicket, tickets, initialTicketId }: T
           </div>
 
           {/* Actions — transfer and resell stay one tap away; the rest is in More. */}
-          <div className={`grid gap-2 px-4 pt-2 ${itemCanAct ? "grid-cols-3" : "grid-cols-1"}`}>
-            {itemCanAct && (
+          <div className={`grid gap-2 px-4 pt-2 ${itemCanAct && isOwner ? "grid-cols-3" : "grid-cols-1"}`}>
+            {itemCanAct && isOwner && (
               <>
                 <ActionButton href={`/tickets/${item.id}/transfer`} icon="arrowUR">
                   Transfer
@@ -594,7 +641,9 @@ export function TicketView({ ticket: singleTicket, tickets, initialTicketId }: T
           checkedInAt={celebration.checkedInAt}
           onComplete={() => {
             setCelebration(null);
-            router.replace(`/tickets?tab=past&checkedIn=${encodeURIComponent(celebration.ticketId)}`);
+            // A guest has no My tickets to land on: refresh to show the used ticket.
+            if (isOwner) router.replace(`/tickets?tab=past&checkedIn=${encodeURIComponent(celebration.ticketId)}`);
+            else router.refresh();
           }}
         />
       )}
@@ -677,25 +726,29 @@ export function TicketView({ ticket: singleTicket, tickets, initialTicketId }: T
                 >
                   {sending ? "Preparing…" : "Send ticket"}
                 </SheetRow>
-                <SheetRow
-                  icon="wallet"
-                  onClick={() => {
-                    setMoreOpen(false);
-                    void handleWallet();
-                  }}
-                  disabled={walletBusy}
-                  hint="Apple Wallet or Google Wallet"
-                >
-                  {walletBusy ? "Working…" : "Add to Wallet"}
-                </SheetRow>
-                <SheetRow
-                  icon={isSaved ? "check" : "download"}
-                  onClick={handleOfflineSave}
-                  disabled={offlineBusy}
-                  hint={isSaved ? "QR works with no signal at the gate" : "Keeps the QR working with no signal"}
-                >
-                  {offlineLabel}
-                </SheetRow>
+                {walletAvailable && isOwner && (
+                  <SheetRow
+                    icon="wallet"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      void handleWallet();
+                    }}
+                    disabled={walletBusy}
+                    hint="Apple Wallet or Google Wallet"
+                  >
+                    {walletBusy ? "Working…" : "Add to Wallet"}
+                  </SheetRow>
+                )}
+                {isOwner && (
+                  <SheetRow
+                    icon={isSaved ? "check" : "download"}
+                    onClick={handleOfflineSave}
+                    disabled={offlineBusy}
+                    hint={isSaved ? "QR works with no signal at the gate" : "Keeps the QR working with no signal"}
+                  >
+                    {offlineLabel}
+                  </SheetRow>
+                )}
               </>
             )}
             <SheetRow icon="map" href={mapsUrl} external hint={[ticket.venueName, ticket.venueAddress].filter(Boolean).join(", ")}>
@@ -704,9 +757,11 @@ export function TicketView({ ticket: singleTicket, tickets, initialTicketId }: T
             <SheetRow icon="fileText" onClick={handlePrint} hint="Cut-out ticket strip with the QR">
               Print ticket
             </SheetRow>
-            <SheetRow icon="receipt" href="/orders" hint="Receipts and payment or refund status">
-              My orders
-            </SheetRow>
+            {isOwner && (
+              <SheetRow icon="receipt" href="/orders" hint="Receipts and payment or refund status">
+                My orders
+              </SheetRow>
+            )}
             <SheetRow icon="spark" href="/support" hint="Get help with tickets, payments or entry">
               Ticket support
             </SheetRow>

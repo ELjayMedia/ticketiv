@@ -24,17 +24,25 @@ export function shortTicketCode(code: string): string {
 
 export const TicketPrintCard = React.forwardRef<
   HTMLDivElement,
-  { ticket: TicketViewProp }
->(function TicketPrintCard({ ticket }, ref) {
+  {
+    ticket: TicketViewProp;
+    /**
+     * Shown on screen too and laid out one per page, for /tickets/print
+     * (every ticket at once). Without it the card is print-only and carries
+     * the id TicketView's print stylesheet targets.
+     */
+    standalone?: boolean;
+  }
+>(function TicketPrintCard({ ticket, standalone = false }, ref) {
   const when = [ticket.dateLabel.toUpperCase(), ticket.timeLabel].filter(Boolean).join(" · ");
   const where = [ticket.venueName, ticket.venueAddress].filter(Boolean).join(" · ");
 
   return (
     <div
       ref={ref}
-      id={TICKET_PRINT_ID}
-      aria-hidden
-      className="hidden w-[190mm] flex-col gap-[5mm] text-ink [print-color-adjust:exact] [-webkit-print-color-adjust:exact] print:flex"
+      id={standalone ? undefined : TICKET_PRINT_ID}
+      aria-hidden={standalone ? undefined : true}
+      className={`${standalone ? "flex max-w-full break-after-page bg-white p-[6mm] print:p-0" : "hidden print:flex"} w-[190mm] flex-col gap-[5mm] text-ink [print-color-adjust:exact] [-webkit-print-color-adjust:exact]`}
     >
       <div className="flex items-baseline justify-between text-[9pt] text-ink-3">
         <span className="text-[12pt] font-bold text-ink">ticketiv</span>

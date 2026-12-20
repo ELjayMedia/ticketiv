@@ -63,4 +63,28 @@ describe("Meta WhatsApp payload", () => {
       text: { preview_url: true, body },
     })
   })
+
+  it("sends the ticket card as the template image header only when the template declares one", async () => {
+    const image = "https://uat.example.test/api/orders/preview/demo_token"
+    const request = mockFetch()
+    await send({ to: "+268 7600 0000", body, headerImageUrl: image }, "test-token", {
+      WHATSAPP_PHONE_NUMBER_ID: "test-id",
+      WHATSAPP_TEMPLATE: "ticket_delivery",
+      WHATSAPP_TEMPLATE_HEADER: "image",
+    })
+    await send({ to: "+268 7600 0000", body, headerImageUrl: image }, "test-token", {
+      WHATSAPP_PHONE_NUMBER_ID: "test-id",
+      WHATSAPP_TEMPLATE: "ticket_delivery",
+    })
+
+    const withHeader = JSON.parse(String(request.mock.calls[0][1]?.body))
+    const withoutHeader = JSON.parse(String(request.mock.calls[1][1]?.body))
+    expect(withHeader.template.components[0]).toEqual({
+      type: "header",
+      parameters: [{ type: "image", image: { link: image } }],
+    })
+    expect(withHeader.template.components[1].type).toBe("body")
+    expect(withoutHeader.template.components).toHaveLength(1)
+    expect(withoutHeader.template.components[0].type).toBe("body")
+  })
 })

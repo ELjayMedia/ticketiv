@@ -29,6 +29,12 @@ import type { ChannelResult } from "./types"
 export interface WhatsAppMessage {
   to: string // E.164 phone
   body: string
+  /**
+   * Public image for a template's IMAGE header (the ticket card). Sent only
+   * when WHATSAPP_TEMPLATE_HEADER=image, because Meta rejects header
+   * parameters a template doesn't declare.
+   */
+  headerImageUrl?: string
 }
 
 export async function isWhatsAppConfigured(): Promise<boolean> {
@@ -91,8 +97,13 @@ async function sendViaMetaCloud(message: WhatsAppMessage, accessToken: string, e
         template: {
           name: template,
           language: { code: env.WHATSAPP_TEMPLATE_LANG?.trim() || "en" },
-          // Template variables must be single-line. Keep the rendered layout in plain-text sends.
-          components: [{ type: "body", parameters: [{ type: "text", text: message.body.replace(/\s+/gu, " ").trim() }] }],
+          components: [
+            ...(env.WHATSAPP_TEMPLATE_HEADER?.trim().toLowerCase() === "image" && message.headerImageUrl
+              ? [{ type: "header", parameters: [{ type: "image", image: { link: message.headerImageUrl } }] }]
+              : []),
+            // Template variables must be single-line. Keep the rendered layout in plain-text sends.
+            { type: "body", parameters: [{ type: "text", text: message.body.replace(/\s+/gu, " ").trim() }] },
+          ],
         },
       }
     : {

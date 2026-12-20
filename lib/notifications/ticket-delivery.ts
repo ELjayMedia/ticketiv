@@ -54,7 +54,7 @@ export async function deliverTicketsForOrder(
 
     const { data: items } = await admin
       .from("order_items")
-      .select("id, ticket_type_id, status, ticket_types(name, event_id, events(title, starts_at, ends_at, tz, venues(name, tz)))")
+      .select("id, ticket_type_id, status, ticket_types(name, event_id, admission_date_id, events(title, starts_at, ends_at, tz, venues(name, tz)))")
       .eq("order_id", orderId)
       .in("status", ["issued", "checked_in", "transferred"])
 
@@ -66,6 +66,18 @@ export async function deliverTicketsForOrder(
     const event = ticketType?.events
     const eventId: string | null = ticketType?.event_id ?? null
     const start = event?.starts_at ? new Date(event.starts_at) : null
+
+    // TICK-510: a day-specific ticket is for one session, so the message
+    // shows that session's start (as the ticket page does), not the event's.
+    let displayStart = start
+    if (ticketType?.admission_date_id) {
+      const { data: session } = await admin
+        .from("event_dates")
+        .select("starts_at")
+        .eq("id", ticketType.admission_date_id)
+        .maybeSingle()
+      if (session?.starts_at) displayStart = new Date(session.starts_at)
+    }
 
     // Token TTL = event end + 7 days. Multi-day events: max(event_dates.ends_at).
     // Fallback chain: events.ends_at → max(event_dates.ends_at) → starts_at + 24h.
@@ -129,12 +141,15 @@ export async function deliverTicketsForOrder(
       payload: {
         eventName: event?.title ?? "your event",
         // The event's time as the clock reads where it happens.
-        eventDate: start ? formatInTimeZone(start, { dateStyle: "medium", timeStyle: "short" }, eventTimeZone(event?.tz, event?.venues?.tz), "en-SZ") : "",
+        eventDate: displayStart ? formatInTimeZone(displayStart, { dateStyle: "medium", timeStyle: "short" }, eventTimeZone(event?.tz, event?.venues?.tz), "en-SZ") : "",
         venueName: event?.venues?.name ?? undefined,
         ticketType: ticketType?.name ?? "General",
         ticketCount: issued.length,
         totalLabel: moneySzl(order.total_cents ?? 0, order.currency ?? "SZL"),
         ticketUrl,
+        // The order card (event, date, venue, count) for the WhatsApp
+        // template's image header. Only for order links: never a QR.
+        previewImageUrl: orderToken ? `${TICKET_BASE_URL}/api/orders/preview/${orderToken}` : undefined,
         receiptUrl: `${TICKET_BASE_URL}/orders/${order.id}/confirmation`,
         claimUrl: `${TICKET_BASE_URL}/tickets`,
       },

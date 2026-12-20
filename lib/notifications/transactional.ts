@@ -55,7 +55,9 @@ export type DeliveryOutcome = { channel: NotificationChannel; status: ChannelSta
 
 /**
  * Channel selection priority: WhatsApp → SMS → Email → in-app.
- * WhatsApp/SMS require a phone AND a configured provider. Email is always
+ * WhatsApp/SMS require a phone AND a configured provider. SMS is the phone
+ * fallback: when WhatsApp delivers, SMS is skipped at send time (see
+ * sendTransactionalNotification) so the buyer gets one message, not two. Email is always
  * included when an address exists and the buyer hasn't opted out — it's the
  * formal receipt and backup. If no external channel is available we fall back
  * to in-app only (the ticket is already in My Tickets regardless).
@@ -86,7 +88,11 @@ async function dispatch(
       return sendEmail({ to: input.recipient.email!, subject, html, text })
     }
     case "whatsapp":
-      return sendWhatsApp({ to: input.recipient.phone!, body: renderWhatsApp(input.payload) })
+      return sendWhatsApp({
+        to: input.recipient.phone!,
+        body: renderWhatsApp(input.payload),
+        headerImageUrl: input.payload.previewImageUrl,
+      })
     case "sms":
       return sendSms({ to: input.recipient.phone!, body: renderSms(input.payload) })
     case "in_app":
@@ -136,8 +142,14 @@ export async function sendTransactionalNotification(input: TransactionalInput): 
   try {
     const admin = createAdminClient()
     const channels = input.channels ?? (await resolveChannels(input.recipient))
+    // One phone message per order: SMS only goes out when WhatsApp didn't.
+    let deliveredOnWhatsApp = false
 
     for (const channel of channels) {
+      if (channel === "sms" && deliveredOnWhatsApp) {
+        outcomes.push({ channel, status: "skipped" })
+        continue
+      }
       // Idempotency: if this order+channel+template was already delivered,
       // don't send again. Makes the layer safe to call from multiple
       // completion paths and across provider webhook redeliveries. A prior
@@ -150,7 +162,10 @@ export async function sendTransactionalNotification(input: TransactionalInput): 
           .eq("status", "sent")
           .limit(1)
           .maybeSingle()
-        if (alreadySent) continue
+        if (alreadySent) {
+          if (channel === "whatsapp") deliveredOnWhatsApp = true
+          continue
+        }
       }
 
       let result: ChannelResult
@@ -161,6 +176,7 @@ export async function sendTransactionalNotification(input: TransactionalInput): 
       }
       await logAttempt(admin, input, channel, result)
       outcomes.push({ channel, status: result.status })
+      if (channel === "whatsapp" && result.status === "sent") deliveredOnWhatsApp = true
     }
   } catch (error) {
     console.error("[transactional] notification failed for order", input.orderId, error)

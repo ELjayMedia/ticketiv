@@ -15,6 +15,8 @@ export interface TicketIssuedPayload {
   ticketCount: number
   totalLabel: string
   ticketUrl: string
+  /** Public ticket-card image for a WhatsApp template header; never the QR. */
+  previewImageUrl?: string
   receiptUrl: string
   claimUrl?: string
 }
