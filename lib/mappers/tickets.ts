@@ -189,6 +189,7 @@ export function mapTicketView(
   } = {},
 ): TicketViewProp {
   const start = row.event_starts_at ? new Date(row.event_starts_at) : null;
+  const displayStart = row.admission_starts_at ? new Date(row.admission_starts_at) : start;
   const status = ticketDisplayStatus(row);
   const valid = status === "issued";
 
@@ -227,8 +228,8 @@ export function mapTicketView(
     totalInOrder: opts.totalInOrder ?? 1,
     eventTitle: row.event_title,
     eventPhoto: row.cover_image_url ?? PHOTOS.dj_set,
-    dateLabel: start ? formatEventDate(start) : "Date TBA",
-    timeLabel: start ? formatTimeRange(start) : "",
+    dateLabel: displayStart ? formatEventDate(displayStart) : "Date TBA",
+    timeLabel: displayStart ? formatTimeRange(displayStart) : "",
     holderName: opts.holderName?.trim() ?? "",
     typeLabel: row.ticket_type_name ?? "General",
     venueName: row.venue_name ?? "Venue TBA",
