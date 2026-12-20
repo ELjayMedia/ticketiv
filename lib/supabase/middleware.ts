@@ -99,6 +99,8 @@ export async function updateSession(request: NextRequest) {
     path === "/api/health" ||
     path.startsWith("/api/health/") ||
     path.startsWith("/api/cron/") ||
+    // Supabase Auth's Send SMS hook: signed by Supabase, verified in the route.
+    path === "/api/auth/send-sms-hook" ||
     path.startsWith("/api/discover/") ||
     path === "/api/search/suggest" ||
     path.startsWith("/api/mobile/tickets/") ||
@@ -111,6 +113,8 @@ export async function updateSession(request: NextRequest) {
     // chat app's link-preview crawler all need to get through without a session.
     path.startsWith("/t/") ||
     path.startsWith("/o/") ||
+    // "Stop these messages" links: the signed token is the capability.
+    path.startsWith("/stop/") ||
     // Ticketiv Organizer app: bearer-token auth, verified in the route handlers.
     path.startsWith("/api/mobile/organizer/") ||
     path === "/api/payouts" ||

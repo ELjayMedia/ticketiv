@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { uatEmailRecipientAllowed } from "./uat-recipient-guard"
+import { uatEmailRecipientAllowed, uatPhoneRecipientAllowed } from "./uat-recipient-guard"
 
 describe("UAT email recipient guard", () => {
   it("does not restrict production or unset environments", () => {
@@ -30,5 +30,20 @@ describe("UAT email recipient guard", () => {
     const env = { DEPLOYMENT_ENV: "uat", UAT_EMAIL_ALLOWLIST: "qa@example.test" }
     expect(uatEmailRecipientAllowed("xqa@example.test", env)).toBe(false)
     expect(uatEmailRecipientAllowed("qa@example.test.evil.com", env)).toBe(false)
+  })
+})
+
+describe("UAT phone recipient guard", () => {
+  it("does not restrict other environments", () => {
+    expect(uatPhoneRecipientAllowed("+26876123456", { DEPLOYMENT_ENV: "production" })).toBe(true)
+  })
+  it("messages nothing on UAT when no number is approved", () => {
+    expect(uatPhoneRecipientAllowed("+26876123456", { DEPLOYMENT_ENV: "uat" })).toBe(false)
+  })
+  it("matches approved numbers whatever the formatting", () => {
+    const env = { DEPLOYMENT_ENV: "uat", UAT_PHONE_ALLOWLIST: "+268 7612 3456", TICKETIV_UAT_FREE_CLAIM_RECIPIENT_PHONE: "0027821234567" }
+    expect(uatPhoneRecipientAllowed("26876123456", env)).toBe(true)
+    expect(uatPhoneRecipientAllowed("+27 82 123 4567", env)).toBe(true)
+    expect(uatPhoneRecipientAllowed("+26876000000", env)).toBe(false)
   })
 })

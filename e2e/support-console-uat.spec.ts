@@ -46,7 +46,7 @@ test("support finds the seeded order and opens ticket recovery without sending",
     if (access.error) throw new Error("Unable to grant support role to the synthetic UAT user.")
 
     await page.goto("/super-admin/login")
-    await page.getByLabel("Email address *").fill(email)
+    await page.getByLabel("Email or cellphone number *").fill(email)
     await page.getByLabel("Password *").fill(password)
     await page.getByRole("button", { name: /^Log in$/ }).click()
     await expect(page).toHaveURL(`${base}/super-admin`, { timeout: 30_000 })

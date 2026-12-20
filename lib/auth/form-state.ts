@@ -1,5 +1,5 @@
 export interface AuthFormState {
-  status: "idle" | "error" | "success" | "check-email"
+  status: "idle" | "error" | "success" | "check-email" | "verify-phone"
   message?: string
   /** Where the browser should go next (status "success"). */
   redirectTo?: string

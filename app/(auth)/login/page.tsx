@@ -33,7 +33,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         <div>
           <p className="font-mono text-[11px] uppercase tracking-wider text-ink-3">Account login</p>
           <h1 className="mt-3 text-[32px] font-semibold leading-[1.05] tracking-tight text-ink">Welcome back.</h1>
-          <p className="mt-3 text-[14px] leading-6 text-ink-3">Enter your email and password.</p>
+          <p className="mt-3 text-[14px] leading-6 text-ink-3">Enter your email or cellphone number and your password.</p>
           <div className="mt-8"><LoginForm next={requestedNext(params)} linkError={authLinkErrorMessage(params.get("error"))} notice={notice} /></div>
         </div>
       </section>

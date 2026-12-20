@@ -2,7 +2,7 @@ import "server-only"
 
 import * as Sentry from "@sentry/nextjs"
 
-import { isFreeClaimPilotEvent, isFreeClaimPilotRecipient } from "@/lib/checkout/free-claim"
+import { freeClaimPilotContacts, isFreeClaimPilotEvent } from "@/lib/checkout/free-claim"
 import { isTicketTokenConfigured } from "@/lib/ticket-tokens"
 import { deliverTicketsForOrder } from "@/lib/notifications/ticket-delivery"
 import { createAdminClient } from "@/lib/supabase/admin"
@@ -49,19 +49,23 @@ async function handleEntry(entry: OutboxEntry): Promise<void> {
         }
         const admin = createAdminClient()
         const { data: order, error } = await admin.from("orders")
-          .select("buyer_email, total_cents, status").eq("id", entry.order_id).maybeSingle()
-        const recipient = order?.buyer_email
-        if (error || !order || order.total_cents !== 0 || order.status !== "paid" || !recipient || !isFreeClaimPilotRecipient(recipient)) {
+          .select("buyer_email, buyer_phone, total_cents, status").eq("id", entry.order_id).maybeSingle()
+        const recipient = order
+          ? freeClaimPilotContacts(order.buyer_email?.trim() || null, order.buyer_phone?.trim() || null)
+          : null
+        if (error || !order || order.total_cents !== 0 || order.status !== "paid" || !recipient) {
           throw new Error("UAT free ticket recipient is not eligible")
         }
 
-        // Explicit email-only delivery, no fallback to the buyer's other channels.
-        const result = await deliverTicketsForOrder(entry.order_id, { toEmail: recipient })
-        if (result?.some((delivery) => delivery.channel === "email" && delivery.status === "sent")) return
+        // Only the approved pilot contacts, no fallback to the buyer's profile.
+        const result = await deliverTicketsForOrder(entry.order_id, { exactRecipient: recipient })
+        const delivered = ["email", "whatsapp", "sms"]
+        if (result?.some((delivery) => delivered.includes(delivery.channel) && delivery.status === "sent")) return
         const { data: alreadySent } = await admin.from("notifications").select("id")
-          .eq("dedupe_key", `ticket_issued:${entry.order_id}:email`).eq("status", "sent").maybeSingle()
+          .in("dedupe_key", delivered.map((channel) => `ticket_issued:${entry.order_id}:${channel}`))
+          .eq("status", "sent").limit(1).maybeSingle()
         if (alreadySent) return
-        throw new Error("UAT free ticket email was not sent")
+        throw new Error("UAT free ticket was not delivered")
       }
       await deliverTicketsForOrder(orderId)
       return

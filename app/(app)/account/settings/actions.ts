@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { createServerSupabaseClient } from "@/lib/supabase-server"
 import { isMissingEnvironmentVariableError } from "@/lib/env"
+import { isValidBuyerEmail } from "@/lib/checkout/contact"
+import { buildTicketivPublicUrl } from "@/lib/public-url"
 
 export interface ActionResult {
   ok: boolean
@@ -103,6 +105,72 @@ export async function updateProfileAction(formData: FormData): Promise<ActionRes
   revalidatePath("/account/settings")
   revalidatePath("/me")
   return { ok: true }
+}
+
+const HANDLE_ERRORS: Record<string, string> = {
+  handle_invalid: "Use 3–30 lowercase letters, numbers or underscores, starting with a letter or number.",
+  handle_taken: "That username is taken. Try another.",
+  handle_reserved: "That username is reserved. Try another.",
+  handle_change_too_soon: "You changed your username recently. You can change it again 7 days after the last change.",
+  account_required: "Create an account to choose a username.",
+}
+
+/** Username — changed through fn_set_my_handle (format, reserved, unique, 7-day cooling-off). */
+export async function updateUsernameAction(formData: FormData): Promise<ActionResult & { handle?: string }> {
+  const supabase = createServerSupabaseClient()
+  if (!supabase) return { ok: false, error: "Not available" }
+  const {
+    data: { user },
+  } = await supabase.auth.getUser()
+  if (!user) return { ok: false, error: "Not signed in" }
+
+  const handle = String(formData.get("handle") ?? "").trim().replace(/^@/, "").toLowerCase()
+  // Generated types predate this RPC.
+  const { data, error } = await (supabase.rpc as any)("fn_set_my_handle", { p_handle: handle })
+  if (error) {
+    const code = String(error.message ?? "").split(":")[0].trim()
+    if (!HANDLE_ERRORS[code]) console.error("[account-settings] username:", error)
+    return { ok: false, error: HANDLE_ERRORS[code] ?? "Could not save your username." }
+  }
+  revalidatePath("/account/settings")
+  revalidatePath("/me")
+  return { ok: true, handle: typeof data === "string" ? data : handle }
+}
+
+/**
+ * Add (or change) the sign-in email. Supabase sends a confirmation link to the
+ * address; once it's confirmed the person can log in with it as well as their
+ * cellphone. No SMS is sent.
+ */
+export async function updateSignInEmailAction(formData: FormData): Promise<ActionResult & { sentTo?: string }> {
+  const supabase = createServerSupabaseClient()
+  if (!supabase) return { ok: false, error: "Not available" }
+  const {
+    data: { user },
+  } = await supabase.auth.getUser()
+  if (!user || (user as { is_anonymous?: boolean }).is_anonymous) return { ok: false, error: "Not signed in" }
+
+  const email = String(formData.get("email") ?? "").trim().toLowerCase()
+  if (!isValidBuyerEmail(email)) return { ok: false, error: "Enter a valid email address, for example name@example.com." }
+  if (email === user.email?.toLowerCase()) return { ok: false, error: "That's already your sign-in email." }
+
+  const { error } = await supabase.auth.updateUser(
+    { email },
+    { emailRedirectTo: buildTicketivPublicUrl("/auth/callback?next=/account/settings") },
+  )
+  if (error) {
+    const lower = error.message.toLowerCase()
+    if (lower.includes("already") && (lower.includes("registered") || lower.includes("exists"))) {
+      return {
+        ok: false,
+        error: "That email already has its own Ticketiv account. If both accounts are yours, ask to merge them below.",
+      }
+    }
+    console.error("[account-settings] sign-in email:", error)
+    return { ok: false, error: "Could not update your email. Try again in a few minutes." }
+  }
+  revalidatePath("/account/settings")
+  return { ok: true, sentTo: email }
 }
 
 /** Notifications section — per-channel opt-in toggles, persisted via RPC. */

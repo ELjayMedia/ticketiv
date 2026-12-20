@@ -1,6 +1,7 @@
 import Link from "next/link"
 
 import { cn } from "@/lib/cn"
+import { pendingAccountMergeCount } from "@/lib/data/admin/account-merges"
 import { listArtistClaims } from "@/lib/data/admin/artist-claims"
 import { listVenueClaims } from "@/lib/data/admin/venue-claims"
 
@@ -11,17 +12,18 @@ export async function pendingClaimCounts() {
 }
 
 /**
- * Venues / Artists switch for the one admin Claims queue. Each list keeps its
+ * Venues / Artists / Accounts switch for the one admin Claims queue. Each list keeps its
  * own route and review actions; this links between them with pending counts.
  */
-export async function ClaimsSwitch({ active }: { active: "venues" | "artists" }) {
-  const counts = await pendingClaimCounts()
+export async function ClaimsSwitch({ active, showAccounts = true }: { active: "venues" | "artists" | "accounts"; showAccounts?: boolean }) {
+  const [counts, accounts] = await Promise.all([pendingClaimCounts(), showAccounts ? pendingAccountMergeCount() : Promise.resolve(0)])
   const tabs = [
     { key: "venues", label: "Venues", href: "/super-admin/venue-claims", count: counts.venues },
     { key: "artists", label: "Artists", href: "/super-admin/artist-claims", count: counts.artists },
-  ] as const
+    ...(showAccounts ? [{ key: "accounts", label: "Accounts", href: "/super-admin/account-merges", count: accounts } as const] : []),
+  ]
   return (
-    <nav aria-label="Claim type" className="flex w-full max-w-xs rounded-[var(--radius-md)] bg-line/40 p-1">
+    <nav aria-label="Claim type" className="flex w-full max-w-sm rounded-[var(--radius-md)] bg-line/40 p-1">
       {tabs.map((t) => (
         <Link
           key={t.key}

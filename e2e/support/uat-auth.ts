@@ -229,7 +229,7 @@ export async function signInUatPersona({
   login.searchParams.set("redirectTo", nextPath)
 
   await page.goto(login.toString(), { waitUntil: "domcontentloaded" })
-  await page.getByLabel("Email address *").fill(email)
+  await page.getByLabel("Email or cellphone number *").fill(email)
   await page.getByLabel("Password *").fill(password)
   await page.getByRole("button", { name: /^Log in$/ }).click()
   await page.waitForURL(new URL(nextPath, baseUrl).toString(), { timeout: 30_000 })

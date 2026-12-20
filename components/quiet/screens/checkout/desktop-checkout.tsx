@@ -23,6 +23,7 @@ import {
   useCheckoutSelectedProvider,
 } from "@/components/quiet/screens/checkout/checkout-provider-bridge";
 import { BuyerContactFields } from "@/components/quiet/screens/checkout/buyer-contact-fields";
+import { MarketingOptIn } from "@/components/quiet/screens/checkout/marketing-opt-in";
 import { paymentProvider } from "@/lib/payments/providers/catalog";
 
 /* ──────────────────────────────────────────────────────────────
@@ -90,6 +91,7 @@ export function DesktopCheckout({
   const [submitError, setSubmitError] = React.useState<string | null>(null);
   const [buyerEmail, setBuyerEmail] = React.useState(defaultBuyerEmail);
   const [buyerPhone, setBuyerPhone] = React.useState(defaultBuyerPhone);
+  const [marketingOptIn, setMarketingOptIn] = React.useState(false);
   const selectedProvider = useCheckoutSelectedProvider();
   const [promoFeedback, setPromoFeedback] = React.useState<string | null>(null);
   // The one promo control: previewed without creating an order, sent by code at payment.
@@ -102,6 +104,7 @@ export function DesktopCheckout({
       eventId: eventUuid,
       buyerEmail: buyerEmail.trim(),
       buyerPhone: phoneDelivery ? buyerPhone.trim() : "",
+      marketingOptIn,
       items,
       promoCode: promo?.code ?? null,
     });
@@ -217,6 +220,9 @@ export function DesktopCheckout({
               disabled={submitting}
               autoFocus={!defaultBuyerEmail && !defaultBuyerPhone}
             />
+            <div className="mt-3">
+              <MarketingOptIn checked={marketingOptIn} onChange={setMarketingOptIn} disabled={submitting} />
+            </div>
             <div className="mt-3">
               <PromoCodeInput
                 eventId={eventUuid}

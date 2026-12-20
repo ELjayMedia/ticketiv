@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { OrderConfirmation } from "@/components/quiet/screens/confirmation/order-confirmation";
 import { RealtimeOrderStatus } from "@/components/quiet/screens/confirmation/realtime-order-status";
 import { SaveMyTicketsCard } from "@/components/quiet/screens/tickets/save-my-tickets-card";
+import { isPhoneSignupAvailable } from "@/lib/auth/phone-signup";
 import { PaymentOutcomeTracker } from "@/components/analytics/buyer-funnel";
 import { PostPurchaseFollow } from "@/components/follows/post-purchase-follow";
 import { getFollowSnapshot } from "@/lib/data/public/follows";
@@ -65,6 +66,8 @@ export default async function ConfirmationPage({
   // right at the "ticket ready" moment — the highest-intent point in the flow.
   const isAnonymous = Boolean(user && (user as { is_anonymous?: boolean }).is_anonymous);
   const defaultClaimEmail = order.buyer_email ?? "";
+  const defaultClaimPhone = order.buyer_phone ?? "";
+  const phoneSignupAvailable = isAnonymous ? await isPhoneSignupAvailable() : false;
 
   // Follow prompt for signed-in buyers once the order is paid (TICK-434).
   // Guest-checkout sessions get the save-my-tickets card instead.
@@ -106,7 +109,11 @@ export default async function ConfirmationPage({
       )}
       {isAnonymous && props.state !== "pending" && (
         <div className="mx-auto max-w-[480px] px-4 pb-6">
-          <SaveMyTicketsCard defaultEmail={defaultClaimEmail} />
+          <SaveMyTicketsCard
+            defaultEmail={defaultClaimEmail}
+            defaultPhone={defaultClaimPhone}
+            phoneSignupAvailable={phoneSignupAvailable}
+          />
         </div>
       )}
     </div>

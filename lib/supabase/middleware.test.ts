@@ -217,7 +217,7 @@ describe("Supabase middleware session recovery", () => {
   })
 
   it("lets signed ticket and order links and their preview cards through without a session", async () => {
-    for (const path of ["/t/token", "/o/token", "/o/token/opengraph-image-abc123", "/api/orders/preview/token"]) {
+    for (const path of ["/t/token", "/o/token", "/o/token/opengraph-image-abc123", "/api/orders/preview/token", "/stop/token", "/api/auth/send-sms-hook"]) {
       const response = await updateSession(new NextRequest(`https://ticketiv.app${path}`))
       expect(response.status, path).toBe(200)
     }

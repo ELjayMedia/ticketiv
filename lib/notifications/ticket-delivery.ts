@@ -35,6 +35,11 @@ export interface DeliverTicketsOptions {
   force?: boolean
   /** Send the email to this address instead of the order's buyer email. */
   toEmail?: string | null
+  /**
+   * Send to exactly these contacts (the UAT free-claim pilot): no profile
+   * fallback, and only the channels these contacts can reach.
+   */
+  exactRecipient?: { email: string | null; phone: string | null }
 }
 
 /** Returns what each channel did, or null when there was nothing to deliver. */
@@ -113,12 +118,14 @@ export async function deliverTicketsForOrder(
 
     // Resolve recipient + opt-in. WhatsApp/SMS need a phone; email opt-in is
     // honoured (defaults to on when no preference row exists).
-    const recipientEmail = options.toEmail ?? order.buyer_email ?? order.email ?? null
+    const exact = options.exactRecipient
+    const recipientEmail = exact ? exact.email : options.toEmail ?? order.buyer_email ?? order.email ?? null
     let emailOptIn = true
     // The number typed at checkout is the buyer's choice for this order (and
     // the only one a guest has); the profile number is the fallback.
     let phone: string | null = order.buyer_phone?.trim() || order.phone?.trim() || null
-    if (order.buyer_id) {
+    if (exact) phone = exact.phone
+    if (order.buyer_id && !exact) {
       const { data: prefs } = await admin
         .from("user_notification_preferences")
         .select("email_opt_in")
@@ -126,8 +133,9 @@ export async function deliverTicketsForOrder(
         .maybeSingle()
       if (prefs && prefs.email_opt_in === false) emailOptIn = false
 
-      const { data: profile } = await admin
-        .from("profiles")
+      // profiles.phone is always null now; the number is in the private profile.
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { data: profile } = await (admin.from as any)("user_private_profiles")
         .select("phone")
         .eq("user_id", order.buyer_id)
         .maybeSingle()
