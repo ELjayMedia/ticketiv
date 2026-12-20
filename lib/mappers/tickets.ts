@@ -243,6 +243,23 @@ export function mapTicketView(
   };
 }
 
+/**
+ * Tickets for "Download all" (/tickets/print): valid for entry and not yet
+ * past, soonest first. Used, transferred, refunded and revoked tickets have
+ * no QR to print.
+ */
+export function printableTicketRows(rows: MyTicketsView[], nowMs: number = Date.now()): MyTicketsView[] {
+  const startOf = (row: MyTicketsView) => row.admission_starts_at ?? row.event_starts_at;
+  return rows
+    .filter((row) => isTicketValidForEntry(row))
+    .filter((row) => !isEventPast({ eventStartsAt: row.event_starts_at, eventEndsAt: row.event_ends_at, nowMs }))
+    .sort((a, b) => {
+      const at = startOf(a) ? new Date(startOf(a)!).getTime() : Number.MAX_SAFE_INTEGER;
+      const bt = startOf(b) ? new Date(startOf(b)!).getTime() : Number.MAX_SAFE_INTEGER;
+      return at - bt;
+    });
+}
+
 export function mapMyTickets(rows: MyTicketsView[]): MyTicketsProps {
   const now = Date.now();
 

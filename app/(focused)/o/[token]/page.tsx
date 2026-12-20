@@ -30,7 +30,7 @@ const TICKET_BASE_URL = getTicketivPublicOrigin(process.env.NEXT_PUBLIC_TICKET_B
 // read from v_my_tickets, so transferred/refunded/revoked/checked-in tickets
 // show their badge accurately.
 
-export const metadata = { title: "Your tickets" }
+export const metadata = { title: "Your tickets", robots: { index: false, follow: false } }
 export const dynamic = "force-dynamic"
 
 const STATUS_LABEL: Record<TicketDisplayStatus, string> = {
@@ -77,7 +77,9 @@ export default async function OrderTokenPage({
   // links from outliving the bundle link the buyer was given.
   const perItemExpSeconds = Math.floor(verification.expiresAt.getTime() / 1000)
   const eventTitle = rows[0].event_title
-  const start = rows[0].event_starts_at ? new Date(rows[0].event_starts_at) : null
+  // TICK-510: a day-specific order shows its session, not the event start.
+  const startIso = rows[0].admission_starts_at ?? rows[0].event_starts_at
+  const start = startIso ? new Date(startIso) : null
 
   const orderUrl = `${TICKET_BASE_URL}/o/${token}`
 

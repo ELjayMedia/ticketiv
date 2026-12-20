@@ -216,6 +216,14 @@ describe("Supabase middleware session recovery", () => {
     expect(mocks.createServerClient).not.toHaveBeenCalled()
   })
 
+  it("lets signed ticket and order links and their preview cards through without a session", async () => {
+    for (const path of ["/t/token", "/o/token", "/o/token/opengraph-image-abc123", "/api/orders/preview/token"]) {
+      const response = await updateSession(new NextRequest(`https://ticketiv.app${path}`))
+      expect(response.status, path).toBe(200)
+    }
+    expect(mocks.createServerClient).not.toHaveBeenCalled()
+  })
+
   it("lets browsers send CSP reports without a session", async () => {
     const response = await updateSession(new NextRequest("https://ticketiv.app/api/csp-report", { method: "POST" }))
 

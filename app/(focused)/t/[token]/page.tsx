@@ -46,6 +46,11 @@ export default async function TokenTicketPage({
     <div className="relative z-10 bg-surface px-5 py-3 text-center">
       <Link href={guestGuidePath(token)} className="text-[13px] font-semibold text-accent">Event guide &amp; door times</Link>
     </div>
-    <TicketView ticket={mapTicketView(parsed.data)} />
+    <TicketView
+      ticket={mapTicketView(parsed.data)}
+      viewer="guest"
+      backHref={guestGuidePath(token)}
+      backLabel="Back to the event guide"
+    />
   </>
 }
