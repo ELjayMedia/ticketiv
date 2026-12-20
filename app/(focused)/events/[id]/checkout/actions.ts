@@ -23,6 +23,7 @@ import { APP_URL } from "@/lib/env"
 import { assertEventTransactionsOpen } from "@/lib/events/lifecycle-server"
 import { BUYER_CONTACT_ERROR, checkBuyerContact } from "@/lib/checkout/contact"
 import { isPhoneTicketDeliveryAvailable } from "@/lib/notifications/phone-delivery"
+import { recordMarketingConsent } from "@/lib/checkout/marketing-consent"
 
 const PAYMENT_PROVIDER_COOKIE = "ticketiv_payment_provider"
 
@@ -35,6 +36,8 @@ export interface StartCheckoutInput {
   /** Optional promo code applied to the new order before payment starts. */
   promoCode?: string | null
   provider?: PaymentProvider
+  /** The unticked "send me news about events" box was ticked. */
+  marketingOptIn?: boolean
 }
 
 export interface PromoApplyResult {
@@ -128,6 +131,7 @@ export async function startCheckoutAction(input: StartCheckoutInput): Promise<St
       purchaserPhone: contact.phone,
       items,
     })
+    if (input.marketingOptIn === true) await recordMarketingConsent(order.order.id, "checkout")
 
     // Apply the promo code (if any) BEFORE the payment attempt so the
     // payment provider charges the discounted total. If application fails

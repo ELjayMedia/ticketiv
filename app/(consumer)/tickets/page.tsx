@@ -1,6 +1,7 @@
 import { MyTickets } from "@/components/quiet/screens/tickets/my-tickets";
 import { DEFAULT_EVENT_TIME_ZONE } from "@ticketiv/shared"
 import { SaveMyTicketsCard } from "@/components/quiet/screens/tickets/save-my-tickets-card";
+import { isPhoneSignupAvailable } from "@/lib/auth/phone-signup";
 import { ClaimGuestOrdersCard } from "@/components/quiet/screens/tickets/claim-guest-orders-card";
 import { getMyTickets } from "@/lib/data/attendee/tickets";
 import { findClaimableGuestOrders } from "@/lib/data/attendee/guest-claim";
@@ -92,7 +93,7 @@ export default async function TicketsPage({
     <div className="mx-auto flex max-w-[480px] md:max-w-none flex-col gap-4">
       {isAnonymous && (
         <div className="px-4 pt-4">
-          <SaveMyTicketsCard />
+          <SaveMyTicketsCard phoneSignupAvailable={await isPhoneSignupAvailable()} />
         </div>
       )}
       {claimable.length > 0 && (

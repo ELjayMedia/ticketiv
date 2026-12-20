@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 
 import { APP_URL } from "@/lib/env"
 import { sendPendingCompanionPushes } from "@/lib/notifications/companion-push"
+import { sendGuestSignupFollowups } from "@/lib/notifications/guest-followup"
 import { sendPendingReminderEmails } from "@/lib/notifications/reminder-emails"
 import { isAuthorizedCronRequest } from "@/lib/cron-auth"
 
@@ -18,9 +19,13 @@ export async function GET(request: Request) {
   if (!isAuthorizedCronRequest(request)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
-  const [email, push] = await Promise.all([
+  const [email, push, guestFollowup] = await Promise.all([
     sendPendingReminderEmails(APP_URL),
     sendPendingCompanionPushes({ sinceMs: 3 * 60 * 60 * 1000 }),
+    sendGuestSignupFollowups(APP_URL).catch((error) => {
+      console.error("[cron] guest follow-up failed", error)
+      return null
+    }),
   ])
-  return NextResponse.json({ ok: true, email, push })
+  return NextResponse.json({ ok: true, email, push, guestFollowup })
 }

@@ -20,6 +20,7 @@ import { checkoutPayBlocker } from "@/lib/checkout/pay-blocker";
 import { ticketSelectionHref } from "@/lib/checkout/cart";
 import { isCheckoutProvider, paymentProvider } from "@/lib/payments/providers/catalog";
 import { BuyerContactFields } from "@/components/quiet/screens/checkout/buyer-contact-fields";
+import { MarketingOptIn } from "@/components/quiet/screens/checkout/marketing-opt-in";
 
 /* ──────────────────────────────────────────────────────────────
  * Mobile checkout · `/events/[id]/checkout` on phones.
@@ -95,6 +96,7 @@ export function MobileCheckout({
   const [submitError, setSubmitError] = React.useState<string | null>(null);
   const [buyerEmail, setBuyerEmail] = React.useState(defaultBuyerEmail);
   const [buyerPhone, setBuyerPhone] = React.useState(defaultBuyerPhone);
+  const [marketingOptIn, setMarketingOptIn] = React.useState(false);
   // The one promo control: previewed without creating an order, sent by code at payment.
   const [promo, setPromo] = React.useState<AppliedPromo | null>(null);
   const [promoRejection, setPromoRejection] = React.useState<string | null>(null);
@@ -109,6 +111,7 @@ export function MobileCheckout({
       eventId: eventUuid,
       buyerEmail: buyerEmail.trim(),
       buyerPhone: phoneDelivery ? buyerPhone.trim() : "",
+      marketingOptIn,
       items,
       promoCode: promo?.code ?? null,
     });
@@ -245,6 +248,9 @@ export function MobileCheckout({
             emailRequired={emailRequired}
             disabled={submitting}
           />
+          <div className="mt-3">
+            <MarketingOptIn checked={marketingOptIn} onChange={setMarketingOptIn} disabled={submitting} />
+          </div>
         </section>
 
         {/* Your tickets — chosen in the picker; edit goes back there. The

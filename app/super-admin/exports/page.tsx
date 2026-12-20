@@ -75,7 +75,7 @@ export default async function SuperAdminExportsPage({
 }: {
   searchParams?: Promise<{ from?: string; to?: string }>
 }) {
-  await requireAdminRole([...FINANCE_ROLES])
+  const { roleTier } = await requireAdminRole([...FINANCE_ROLES])
   const sp = searchParams ? await searchParams : {}
   const from = sp.from ?? ""
   const to = sp.to ?? ""
@@ -189,6 +189,28 @@ export default async function SuperAdminExportsPage({
           </Card>
         ))}
       </div>
+
+      {roleTier === "super_admin" && (
+        <Card className="mt-6">
+          <CardBody className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-col gap-1">
+              <h2 className="text-[15px] font-semibold text-ink">Guest marketing list</h2>
+              <p className="text-[12px] text-ink-3">
+                Guest buyers without an account who ticked &ldquo;send me news&rdquo; at checkout and haven&rsquo;t opted out.
+                Email, phone, when and what they agreed to. Downloads are audited.
+              </p>
+            </div>
+            <a
+              href="/api/super-admin/exports/marketing-guests"
+              download
+              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-[var(--radius)] border border-ink bg-ink px-4 py-2.5 text-sm font-semibold text-surface transition hover:bg-ink-2"
+            >
+              <Icon name="download" size={14} />
+              Download CSV
+            </a>
+          </CardBody>
+        </Card>
+      )}
 
       <p className="mt-6 text-center font-mono text-[11px] uppercase tracking-wider text-ink-3">
         Exports are gated to finance_admin and super_admin roles. All exports use the service-role client.

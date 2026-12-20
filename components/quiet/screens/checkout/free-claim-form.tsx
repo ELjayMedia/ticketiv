@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 import { useRef, useState, type FormEvent } from "react"
 import { claimFreeTicketsAction } from "@/app/(focused)/events/[id]/checkout/free-claim-actions"
 import { BuyerContactFields } from "@/components/quiet/screens/checkout/buyer-contact-fields"
+import { MarketingOptIn } from "@/components/quiet/screens/checkout/marketing-opt-in"
 import { Button } from "@/components/quiet/ui/button"
 import { BUYER_CONTACT_BLOCKER, checkBuyerContact } from "@/lib/checkout/contact"
 import type { CheckoutCartLine } from "@/lib/checkout/pricing"
@@ -21,6 +22,7 @@ export function FreeClaimForm({ eventId, lines, editTicketsHref, defaultBuyerEma
   const router = useRouter()
   const [email, setEmail] = useState(defaultBuyerEmail)
   const [phone, setPhone] = useState(defaultBuyerPhone)
+  const [marketingOptIn, setMarketingOptIn] = useState(false)
   const [error, setError] = useState("")
   const [submitting, setSubmitting] = useState(false)
   const busy = useRef(false)
@@ -39,7 +41,7 @@ export function FreeClaimForm({ eventId, lines, editTicketsHref, defaultBuyerEma
     try {
       const result = await claimFreeTicketsAction(eventId, lines.map(({ ticketTypeId, quantity }) => ({
         ticketTypeId, quantity,
-      })), { email, phone }, claimId.current)
+      })), { email, phone, marketingOptIn }, claimId.current)
       if (result.ok) {
         router.replace(`/orders/${result.orderId}/confirmation`)
         return
@@ -74,6 +76,7 @@ export function FreeClaimForm({ eventId, lines, editTicketsHref, defaultBuyerEma
         <p className="text-[13px] text-ink-3">
           We use this to deliver and recover your tickets. No account or payment is needed.
         </p>
+        <MarketingOptIn checked={marketingOptIn} onChange={setMarketingOptIn} disabled={submitting} />
         {error && <p role="alert" className="text-sm text-danger">{error}</p>}
         <Button type="submit" variant="primary" size="md" disabled={submitting || !!blocker}>
           {submitting ? "Claiming tickets…" : blocker ?? "Claim free tickets"}

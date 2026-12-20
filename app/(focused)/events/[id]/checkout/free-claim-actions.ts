@@ -6,6 +6,7 @@ import { ensureCheckoutIdentity } from "@/lib/auth/checkout-identity"
 import { BUYER_CONTACT_ERROR, checkBuyerContact } from "@/lib/checkout/contact"
 import { freeClaimPilotContacts, isFreeClaimPilotEvent, isFreeClaimRequestId } from "@/lib/checkout/free-claim"
 import { isPhoneTicketDeliveryAvailable } from "@/lib/notifications/phone-delivery"
+import { recordMarketingConsent } from "@/lib/checkout/marketing-consent"
 import { parseCheckoutItems, type ParsedCheckoutItem } from "@/lib/checkout/parse-items"
 import { assertEventTransactionsOpen } from "@/lib/events/lifecycle-server"
 import { drainPaymentOutbox } from "@/lib/payments/outbox"
@@ -64,6 +65,7 @@ export async function claimFreeTicketsAction(
       console.error("[free-claim] order claim failed", { eventId, reason: error?.message?.split(":")[0] })
       return { ok: false, error: "Couldn’t claim these tickets. Check availability and try again." }
     }
+    if (raw.marketingOptIn === true) await recordMarketingConsent(data, "free_claim")
     after(async () => { await drainPaymentOutbox(1, data) })
     return { ok: true, orderId: data }
   } catch {

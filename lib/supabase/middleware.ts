@@ -113,6 +113,8 @@ export async function updateSession(request: NextRequest) {
     // chat app's link-preview crawler all need to get through without a session.
     path.startsWith("/t/") ||
     path.startsWith("/o/") ||
+    // "Stop these messages" links: the signed token is the capability.
+    path.startsWith("/stop/") ||
     // Ticketiv Organizer app: bearer-token auth, verified in the route handlers.
     path.startsWith("/api/mobile/organizer/") ||
     path === "/api/payouts" ||
