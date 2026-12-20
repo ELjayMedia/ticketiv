@@ -18,13 +18,15 @@ import { trackBuyerFunnel } from "@/components/analytics/buyer-funnel";
 import { cartSubtotalMinor, checkoutTotalMinor, type CheckoutCartLine } from "@/lib/checkout/pricing";
 import { checkoutPayBlocker } from "@/lib/checkout/pay-blocker";
 import { ticketSelectionHref } from "@/lib/checkout/cart";
+import { isCheckoutProvider, paymentProvider } from "@/lib/payments/providers/catalog";
+import { BuyerContactFields } from "@/components/quiet/screens/checkout/buyer-contact-fields";
 
 /* ──────────────────────────────────────────────────────────────
  * Mobile checkout · `/events/[id]/checkout` on phones.
  *
  * Single page, single column: where to send the tickets, how to
- * pay, Pay. Only the buyer's email is collected because it is the
- * only detail the order uses. Top hold-timer decrements client-side;
+ * pay, Pay. Only where to send the tickets is collected (email,
+ * cellphone or both) because it is the only detail the order uses. Top hold-timer decrements client-side;
  * on expiry the buyer is sent back to the event page.
  *
  * "use client" because of the timer + state — the data fetch
@@ -53,6 +55,10 @@ export interface MobileCheckoutProps {
   }>;
   /** Buyer's email; prefilled for signed-in users, empty for guests. */
   defaultBuyerEmail?: string;
+  /** Buyer's saved cellphone, if any. */
+  defaultBuyerPhone?: string;
+  /** WhatsApp or SMS delivery is configured, so a phone alone is enough. */
+  phoneDelivery?: boolean;
 }
 
 
@@ -68,6 +74,8 @@ export function MobileCheckout({
   editTicketsHref,
   paymentMethods = [],
   defaultBuyerEmail = "",
+  defaultBuyerPhone = "",
+  phoneDelivery = false,
 }: MobileCheckoutProps) {
   const router = useRouter();
   const { stats: liveStats } = useEventLiveStats(eventId);
@@ -86,6 +94,7 @@ export function MobileCheckout({
   const [submitting, setSubmitting] = React.useState(false);
   const [submitError, setSubmitError] = React.useState<string | null>(null);
   const [buyerEmail, setBuyerEmail] = React.useState(defaultBuyerEmail);
+  const [buyerPhone, setBuyerPhone] = React.useState(defaultBuyerPhone);
   // The one promo control: previewed without creating an order, sent by code at payment.
   const [promo, setPromo] = React.useState<AppliedPromo | null>(null);
   const [promoRejection, setPromoRejection] = React.useState<string | null>(null);
@@ -99,6 +108,7 @@ export function MobileCheckout({
     const result = await startCheckoutAction({
       eventId: eventUuid,
       buyerEmail: buyerEmail.trim(),
+      buyerPhone: phoneDelivery ? buyerPhone.trim() : "",
       items,
       promoCode: promo?.code ?? null,
     });
@@ -172,7 +182,17 @@ export function MobileCheckout({
   const subtotal = cartSubtotalMinor(lines);
   const promoDiscount = promoDiscountMinor(promo, subtotal);
   const total = checkoutTotalMinor(subtotal, promoDiscount);
-  const payBlocker = checkoutPayBlocker({ buyerEmail, holdRemaining, lineCount: lines.length });
+  // Card checkout (Paystack) needs an email; the other methods don't.
+  const emailRequired =
+    total > 0 && isCheckoutProvider(paymentId) && paymentProvider(paymentId).requiresBuyerEmail;
+  const payBlocker = checkoutPayBlocker({
+    buyerEmail,
+    buyerPhone: phoneDelivery ? buyerPhone : "",
+    emailRequired,
+    phoneDelivery,
+    holdRemaining,
+    lineCount: lines.length,
+  });
 
   return (
     <div className="flex h-full flex-col bg-bg">
@@ -213,19 +233,16 @@ export function MobileCheckout({
           </div>
         </div>
 
-        {/* Buyer email — the one required field, so it comes first. Prefilled
-            for signed-in buyers, collected from guests. */}
+        {/* Where to send the tickets — the one required detail, so it comes
+            first. Email, cellphone or both; prefilled for signed-in buyers. */}
         <section className="px-5 pb-4">
-          <label htmlFor="buyer-email" className="text-label mb-2 block">Send tickets to</label>
-          <input
-            id="buyer-email"
-            type="email"
-            inputMode="email"
-            autoComplete="email"
-            value={buyerEmail}
-            onChange={(e) => setBuyerEmail(e.target.value)}
-            placeholder="you@example.com"
-            className="h-11 w-full rounded-[var(--radius-md)] border border-line bg-surface px-3 text-[14px] placeholder:text-ink-3 focus:border-accent focus:outline-none"
+          <BuyerContactFields
+            email={buyerEmail}
+            phone={buyerPhone}
+            onEmailChange={setBuyerEmail}
+            onPhoneChange={setBuyerPhone}
+            phoneDelivery={phoneDelivery}
+            emailRequired={emailRequired}
             disabled={submitting}
           />
         </section>

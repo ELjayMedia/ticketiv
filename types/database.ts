@@ -8312,6 +8312,7 @@ export type Database = {
         Args: {
           p_buyer_email: string
           p_buyer_id: string
+          p_buyer_phone?: string
           p_event_id: string
           p_holder_name?: string
           p_items: Json

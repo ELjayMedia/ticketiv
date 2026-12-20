@@ -12,7 +12,10 @@ export interface CreateOrderItemInput {
 export interface CreateOrderInput {
   eventId: string
   purchaserId: string
-  purchaserEmail: string
+  /** Email, phone or both: the order needs at least one to deliver tickets. */
+  purchaserEmail?: string | null
+  /** E.164 cellphone number for WhatsApp / SMS ticket delivery. */
+  purchaserPhone?: string | null
   purchaserFirstName?: string
   purchaserLastName?: string
   items: CreateOrderItemInput[]
@@ -126,6 +129,10 @@ function normalizeOrderError(error: unknown) {
   if (message.includes("event_not_available")) return "This event is not available for checkout."
   if (message.includes("ticket_type_not_found")) return "One or more selected ticket types are no longer available."
   if (message.includes("items_required")) return "At least one order item is required."
+  if (message.includes("buyer_contact_required") || message.includes("buyer_email_required")) {
+    return "Add an email address or cellphone number to receive your tickets."
+  }
+  if (message.includes("buyer_phone_invalid")) return "Check your cellphone number."
 
   return "Unable to create order"
 }
@@ -148,7 +155,9 @@ export async function createOrder(input: CreateOrderInput): Promise<CreateOrderR
   const { data, error } = await supabase.rpc("fn_create_inventory_protected_order", {
     p_event_id: input.eventId,
     p_buyer_id: input.purchaserId,
-    p_buyer_email: input.purchaserEmail,
+    // Always sent (the SQL parameter has no default): null for a phone-only buyer.
+    p_buyer_email: (input.purchaserEmail?.trim() || null) as string,
+    p_buyer_phone: input.purchaserPhone?.trim() || undefined,
     p_items: normalizedItems,
     p_holder_name: buildHolderName(input) ?? undefined,
   })

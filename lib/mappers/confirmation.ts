@@ -32,6 +32,7 @@ export interface ConfirmationProps {
   currency: Currency;
   paymentDescription: string;
   receiptEmail: string;
+  receiptPhone: string;
   /** Slug of the event so failed/pending states can offer a retry CTA. */
   eventSlug: string | null;
   firstTicketId: string;
@@ -103,6 +104,7 @@ export function mapConfirmation(order: BuyerOrder): ConfirmationProps {
     currency: asCurrency(order.currency),
     paymentDescription: state === "paid" && order.total_cents === 0 ? "No payment required" : copy.paymentDescription,
     receiptEmail: order.buyer_email ?? "",
+    receiptPhone: order.buyer_phone ?? "",
     eventSlug: first?.event_slug ?? null,
     firstTicketId: first?.id ?? "",
     eventId: order.event_id,

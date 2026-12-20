@@ -1,6 +1,7 @@
 import "server-only"
 import { eventTimeZone, formatInTimeZone } from "@ticketiv/shared"
 
+import { normalizeBuyerPhone } from "@/lib/checkout/contact"
 import { APP_URL } from "@/lib/env"
 import { getTicketivPublicOrigin } from "@/lib/public-url"
 import { createAdminClient } from "@/lib/supabase/admin"
@@ -46,7 +47,7 @@ export async function deliverTicketsForOrder(
 
     const { data: order } = await admin
       .from("orders")
-      .select("id, buyer_id, buyer_email, email, total_cents, currency")
+      .select("id, buyer_id, buyer_email, email, buyer_phone, phone, total_cents, currency")
       .eq("id", orderId)
       .maybeSingle()
 
@@ -114,7 +115,9 @@ export async function deliverTicketsForOrder(
     // honoured (defaults to on when no preference row exists).
     const recipientEmail = options.toEmail ?? order.buyer_email ?? order.email ?? null
     let emailOptIn = true
-    let phone: string | null = null
+    // The number typed at checkout is the buyer's choice for this order (and
+    // the only one a guest has); the profile number is the fallback.
+    let phone: string | null = order.buyer_phone?.trim() || order.phone?.trim() || null
     if (order.buyer_id) {
       const { data: prefs } = await admin
         .from("user_notification_preferences")
@@ -128,7 +131,10 @@ export async function deliverTicketsForOrder(
         .select("phone")
         .eq("user_id", order.buyer_id)
         .maybeSingle()
-      phone = (profile?.phone as string | null) ?? null
+      const profilePhone = (profile?.phone as string | null)?.trim() || null
+      // Profile numbers can be saved in local form ("7612 3456"); WhatsApp
+      // and SMS providers need the country code.
+      phone = phone ?? (profilePhone ? normalizeBuyerPhone(profilePhone) ?? profilePhone : null)
     }
 
     return await sendTransactionalNotification({

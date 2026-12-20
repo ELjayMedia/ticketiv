@@ -24,6 +24,7 @@ export interface BuyerOrder {
   currency: string
   created_at: string
   buyer_email: string | null
+  buyer_phone: string | null
   items: BuyerOrderItem[]
   event_id: string | null
   refund_policy: unknown
@@ -48,7 +49,7 @@ export async function getOrderForBuyer(orderId: string): Promise<BuyerOrder | nu
     supabase
       .from("orders")
       .select(
-        "id, status, total_cents, subtotal_cents, platform_fee_cents, currency, created_at, buyer_email",
+        "id, status, total_cents, subtotal_cents, platform_fee_cents, currency, created_at, buyer_email, buyer_phone",
       )
       .eq("id", orderId)
       .eq("buyer_id", user.id)
@@ -97,6 +98,7 @@ export async function getOrderForBuyer(orderId: string): Promise<BuyerOrder | nu
     currency: orderRes.data.currency,
     created_at: orderRes.data.created_at,
     buyer_email: orderRes.data.buyer_email,
+    buyer_phone: orderRes.data.buyer_phone ?? null,
     items,
     event_id: eventId,
     refund_policy: refundPolicy,

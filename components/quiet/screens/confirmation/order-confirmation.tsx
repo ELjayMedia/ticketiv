@@ -36,6 +36,7 @@ interface OrderConfirmationProps {
     currency: Currency;
     paymentDescription: string;
     receiptEmail: string;
+    receiptPhone?: string;
     eventSlug: string | null;
     firstTicketId: string;
     eventId: string | null;
@@ -184,7 +185,7 @@ export function OrderConfirmation({ order }: OrderConfirmationProps) {
           <section className="pb-8">
             <div className="flex items-center justify-center gap-1.5 font-mono text-[11px] text-ink-3">
               <Icon name="fileText" size={12} />
-              {showTickets ? `Receipt sent to ${order.receiptEmail}` : `Order #${order.orderNumber}`}
+              {showTickets ? deliveryLine(order.receiptEmail, order.receiptPhone) : `Order #${order.orderNumber}`}
             </div>
           </section>
 
@@ -241,4 +242,11 @@ export function OrderConfirmation({ order }: OrderConfirmationProps) {
       </div>
     </div>
   );
+}
+
+function deliveryLine(email: string, phone?: string): string {
+  if (email && phone) return `Tickets sent to ${email} and ${phone}`;
+  if (email) return `Receipt sent to ${email}`;
+  if (phone) return `Tickets sent to ${phone} by WhatsApp or SMS`;
+  return "Your tickets are in My tickets";
 }
