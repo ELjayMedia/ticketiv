@@ -2,6 +2,7 @@
 // RLS-scoped to the current user. Backs the unified /account/settings page.
 
 import "server-only"
+import { authPhoneToE164 } from "@/lib/auth/identifier"
 import { createServerSupabaseClient } from "@/lib/supabase-server"
 
 export interface NotificationPrefs {
@@ -43,7 +44,16 @@ export interface AccountDeletionStatus {
 }
 
 export interface AccountSettings {
+  /** Sign-in email (Supabase Auth), if the account has one. */
   email: string | null
+  emailConfirmed: boolean
+  /** An email change waiting for its confirmation link. */
+  pendingEmail: string | null
+  /** Sign-in cellphone (E.164), if the account has one. */
+  signInPhone: string | null
+  phoneConfirmed: boolean
+  /** Username, without the "@". */
+  handle: string
   displayName: string
   name: string
   surname: string
@@ -132,7 +142,7 @@ export async function getAccountSettings(): Promise<AccountSettings | null> {
   } = await supabase.auth.getUser()
   if (!user) return null
 
-  const [profileRes, privateProfileRes, prefsRes, deletionRes] = await Promise.all([
+  const [profileRes, privateProfileRes, prefsRes, deletionRes, handleRes] = await Promise.all([
     supabase
       .from("profiles")
       .select("display_name, avatar_url")
@@ -152,6 +162,7 @@ export async function getAccountSettings(): Promise<AccountSettings | null> {
       .eq("user_id", user.id)
       .maybeSingle(),
     supabase.rpc("fn_get_my_account_deletion_status"),
+    supabase.from("user_handles").select("handle").eq("user_id", user.id).maybeSingle(),
   ])
 
   const profile = profileRes.data
@@ -165,7 +176,7 @@ export async function getAccountSettings(): Promise<AccountSettings | null> {
 
   const identities = user.identities ?? []
   const connectedAccounts: ConnectedAccount[] = identities
-    .filter((i) => i.provider !== "email")
+    .filter((i) => i.provider !== "email" && i.provider !== "phone")
     .map((i) => ({
       provider: i.provider,
       email:
@@ -174,10 +185,15 @@ export async function getAccountSettings(): Promise<AccountSettings | null> {
           : null) ?? null,
     }))
 
-  const hasPassword = identities.some((i) => i.provider === "email")
+  const hasPassword = identities.some((i) => i.provider === "email" || i.provider === "phone")
 
   return {
-    email: user.email ?? null,
+    email: user.email || null,
+    emailConfirmed: Boolean(user.email && user.email_confirmed_at),
+    pendingEmail: user.new_email || null,
+    signInPhone: authPhoneToE164(user.phone),
+    phoneConfirmed: Boolean(user.phone && user.phone_confirmed_at),
+    handle: handleRes.data?.handle ?? "",
     displayName: profile?.display_name ?? "",
     name: privateProfile?.name ?? "",
     surname: privateProfile?.surname ?? "",

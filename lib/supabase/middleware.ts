@@ -99,6 +99,8 @@ export async function updateSession(request: NextRequest) {
     path === "/api/health" ||
     path.startsWith("/api/health/") ||
     path.startsWith("/api/cron/") ||
+    // Supabase Auth's Send SMS hook: signed by Supabase, verified in the route.
+    path === "/api/auth/send-sms-hook" ||
     path.startsWith("/api/discover/") ||
     path === "/api/search/suggest" ||
     path.startsWith("/api/mobile/tickets/") ||

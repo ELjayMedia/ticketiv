@@ -1,6 +1,7 @@
 "use client"
 
 import { useRef, useState, useTransition } from "react"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
 
 import { Button } from "@/components/quiet/ui/button"
@@ -9,12 +10,15 @@ import { FormField } from "@/components/quiet/ui/form"
 import { Icon, type IconName } from "@/components/quiet/ui/icon"
 import { Avatar } from "@/components/quiet/ui/primitives"
 import type { AccountSettings } from "@/lib/data/attendee/account-settings"
+import { formatPhoneForDisplay } from "@/lib/auth/identifier"
 import {
   deleteAccountAction,
   updateAvatarAction,
   updateNotificationPrefsAction,
   updatePasswordAction,
   updateProfileAction,
+  updateSignInEmailAction,
+  updateUsernameAction,
   type ActionResult,
   type DeleteAccountResult,
 } from "@/app/(app)/account/settings/actions"
@@ -115,6 +119,9 @@ function ProfileSection({ settings }: { settings: AccountSettings }) {
       .toUpperCase()
 
   return (
+    <div className="flex flex-col gap-5">
+    <SignInCard settings={settings} />
+    <UsernameCard handle={settings.handle} />
     <Card className="p-5">
       <div className="flex flex-col gap-4">
         <AvatarUploader settings={settings} initials={initials} />
@@ -142,19 +149,13 @@ function ProfileSection({ settings }: { settings: AccountSettings }) {
           />
         </div>
         <FormField
-          label="Phone"
+          label="Contact cellphone"
           name="phone"
           type="tel"
-          defaultValue={settings.phone}
-          placeholder="+268 ..."
+          defaultValue={settings.phone || settings.signInPhone || ""}
+          placeholder="7612 3456"
           autoComplete="tel"
-        />
-        <FormField
-          label="Email"
-          value={settings.email ?? ""}
-          disabled
-          hint="Email is managed by your sign-in method."
-          readOnly
+          hint="Where we send tickets on WhatsApp or SMS."
         />
 
         <div className="flex items-center justify-between gap-3">
@@ -165,6 +166,154 @@ function ProfileSection({ settings }: { settings: AccountSettings }) {
         </div>
         </form>
       </div>
+    </Card>
+    </div>
+  )
+}
+
+/* ── How you sign in ─────────────────────────────────────────── */
+function SignInCard({ settings }: { settings: AccountSettings }) {
+  const [pending, startTransition] = useTransition()
+  const [result, setResult] = useState<(ActionResult & { sentTo?: string }) | null>(null)
+  const [editing, setEditing] = useState(false)
+
+  function onSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const formData = new FormData(e.currentTarget)
+    setResult(null)
+    startTransition(async () => {
+      const res = await updateSignInEmailAction(formData)
+      setResult(res)
+      if (res.ok) setEditing(false)
+    })
+  }
+
+  const pendingEmail = result?.ok && result.sentTo ? result.sentTo : settings.pendingEmail
+  // Phone accounts can add an email; email accounts keep theirs (changing it
+  // goes through the same confirmation link).
+  const canAddEmail = !settings.email
+
+  return (
+    <Card className="p-5">
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-0.5">
+          <h2 className="text-h3">How you sign in</h2>
+          <p className="font-mono text-[11px] text-ink-3">Log in with any of these and your password.</p>
+        </div>
+
+        {settings.signInPhone && (
+          <SignInRow icon="ring" label="Cellphone" value={formatPhoneForDisplay(settings.signInPhone)} confirmed={settings.phoneConfirmed} />
+        )}
+        {settings.email && (
+          <SignInRow icon="bell" label="Email" value={settings.email} confirmed={settings.emailConfirmed} />
+        )}
+        {pendingEmail && (
+          <p className="rounded-[var(--radius)] border border-line bg-bg px-3.5 py-3 text-[13px] text-ink-2">
+            We sent a confirmation link to <span className="font-mono">{pendingEmail}</span>. Open it to start signing in with that email.
+          </p>
+        )}
+
+        {canAddEmail && !editing && !pendingEmail && (
+          <Button type="button" variant="outline" size="sm" className="self-start" onClick={() => setEditing(true)}>
+            <Icon name="plus" size={14} />
+            Add an email address
+          </Button>
+        )}
+        {editing && (
+          <form onSubmit={onSubmit} className="flex flex-col gap-3">
+            <FormField
+              label="Email address"
+              name="email"
+              type="email"
+              inputMode="email"
+              autoComplete="email"
+              placeholder="you@example.com"
+              hint="For receipts, and to sign in. We'll send a link to confirm it."
+              autoFocus
+              required
+            />
+            <div className="flex items-center justify-between gap-3">
+              <StatusLine result={result && !result.ok ? result : null} />
+              <div className="flex gap-2">
+                <Button type="button" variant="ghost" size="sm" onClick={() => setEditing(false)}>Cancel</Button>
+                <Button type="submit" variant="primary" size="sm" disabled={pending}>
+                  {pending ? "Sending…" : "Send confirmation link"}
+                </Button>
+              </div>
+            </div>
+          </form>
+        )}
+
+        <p className="text-[12px] text-ink-3">
+          Have a second Ticketiv account with your other {settings.signInPhone ? "email" : "number"}?{" "}
+          <Link href="/account/merge" className="font-semibold text-ink underline-offset-4 hover:underline">Merge the two accounts</Link>.
+        </p>
+      </div>
+    </Card>
+  )
+}
+
+function SignInRow({ icon, label, value, confirmed }: { icon: IconName; label: string; value: string; confirmed: boolean }) {
+  return (
+    <div className="flex items-center gap-3 rounded-[var(--radius)] border border-line bg-surface px-3.5 py-3">
+      <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-accent-soft text-accent">
+        <Icon name={icon} size={15} />
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="font-mono text-[11px] uppercase tracking-wider text-ink-3">{label}</span>
+        <span className="truncate text-[14px] font-medium text-ink">{value}</span>
+      </span>
+      {confirmed ? (
+        <span className="inline-flex items-center gap-1 font-mono text-[11px] text-success"><Icon name="checkCircle" size={13} />Confirmed</span>
+      ) : (
+        <span className="font-mono text-[11px] text-warning">Not confirmed</span>
+      )}
+    </div>
+  )
+}
+
+/* ── Username ─────────────────────────────────────────────────── */
+function UsernameCard({ handle }: { handle: string }) {
+  const [pending, startTransition] = useTransition()
+  const [result, setResult] = useState<ActionResult | null>(null)
+  const [value, setValue] = useState(handle)
+
+  function onSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const formData = new FormData(e.currentTarget)
+    setResult(null)
+    startTransition(async () => {
+      const res = await updateUsernameAction(formData)
+      setResult(res)
+      if (res.ok && res.handle) setValue(res.handle)
+    })
+  }
+
+  return (
+    <Card className="p-5">
+      <form onSubmit={onSubmit} className="flex flex-col gap-3">
+        <div className="flex flex-col gap-0.5">
+          <h2 className="text-h3">Username</h2>
+          <p className="font-mono text-[11px] text-ink-3">How friends find you to share tickets: @{value || "you"}</p>
+        </div>
+        <FormField
+          label="Username"
+          name="handle"
+          value={value}
+          onChange={(e) => setValue(e.target.value.toLowerCase().replace(/^@/, "").replace(/[^a-z0-9_]/g, ""))}
+          autoComplete="username"
+          autoCapitalize="none"
+          spellCheck={false}
+          maxLength={30}
+          hint="3–30 lowercase letters, numbers or underscores. You can change it once a week."
+        />
+        <div className="flex items-center justify-between gap-3">
+          <StatusLine result={result} />
+          <Button type="submit" variant="primary" size="md" disabled={pending || value === handle}>
+            {pending ? "Saving…" : "Save username"}
+          </Button>
+        </div>
+      </form>
     </Card>
   )
 }
@@ -374,7 +523,9 @@ function SecuritySection({ settings }: { settings: AccountSettings }) {
               <Icon name="user" size={16} className="text-ink-3" />
               <span className="text-[13px] text-ink-3">
                 No social accounts connected. You sign in with{" "}
-                {settings.hasPassword ? "email and password" : "a magic link"}.
+                {settings.hasPassword
+                  ? `your ${settings.signInPhone && settings.email ? "email or cellphone" : settings.signInPhone ? "cellphone" : "email"} and password`
+                  : "a magic link"}.
               </span>
             </div>
           ) : (
