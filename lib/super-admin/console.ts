@@ -50,6 +50,7 @@ export type ConsoleAction =
   | "review_artist_claim"
   | "manage_venue_access"
   | "manage_feature_flags"
+  | "review_account_merge"
 
 export const CONSOLE_ACTION_ROLES: Record<ConsoleAction, AdminRoleTier[]> = {
   resend_tickets: ["super_admin", "support_admin", "event_ops_admin"],
@@ -89,6 +90,8 @@ export const CONSOLE_ACTION_ROLES: Record<ConsoleAction, AdminRoleTier[]> = {
   // Feature flag switches and per-organisation / per-event exclusions
   // (matches app.can_platform_mutate in the database: every tier but read-only).
   manage_feature_flags: ["super_admin", "finance_admin", "support_admin", "event_ops_admin"],
+  // Join someone's email and cellphone accounts after checking their ID.
+  review_account_merge: ["super_admin", "support_admin"],
 }
 
 /** Actions that change something and so must carry a reason in the audit log. */

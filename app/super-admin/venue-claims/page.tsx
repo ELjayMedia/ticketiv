@@ -36,7 +36,7 @@ export default async function VenueClaimsPage({ searchParams }: { searchParams: 
         </p>
       </div>
 
-      <ClaimsSwitch active="venues" />
+      <ClaimsSwitch active="venues" showAccounts={canDo("review_account_merge", roleTier)} />
 
       <nav className="flex flex-wrap gap-2" aria-label="Filter claims">
         {FILTERS.map((f) => (
