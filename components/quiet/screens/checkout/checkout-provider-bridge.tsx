@@ -101,6 +101,12 @@ export function useCheckoutPaymentMethods(): ReadonlyArray<CheckoutProviderMetho
   return React.useContext(CheckoutPaymentPickerContext)?.methods ?? []
 }
 
+/** The method selected in the enclosing desktop bridge; null elsewhere. */
+export function useCheckoutSelectedProvider(): CheckoutProviderMethod["id"] | null {
+  const picker = React.useContext(CheckoutPaymentPickerContext)
+  return picker?.methods.find((method) => method.id === picker.selectedProvider)?.id ?? null
+}
+
 /**
  * Desktop payment-method choices. Rendered by DesktopCheckout inside its form
  * column; the bridge above owns the selection, the provider cookie and the

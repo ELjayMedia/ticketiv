@@ -21,6 +21,7 @@ import {
   reportPaymentChannelUnavailable,
 } from "@/lib/payments/errors";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
+import { isPhoneTicketDeliveryAvailable } from "@/lib/notifications/phone-delivery";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { deriveEventLifecycle } from "@/lib/events/lifecycle";
 
@@ -135,6 +136,19 @@ export default async function CheckoutPage({
       />
     );
   }
+  // Tickets can go to a cellphone (WhatsApp / SMS) instead of an email when
+  // a phone channel is configured. Signed-in buyers get their saved number.
+  const [phoneDelivery, defaultBuyerPhone] = await Promise.all([
+    isPhoneTicketDeliveryAvailable(),
+    user && supabase
+      ? supabase
+          .from("profiles")
+          .select("phone")
+          .eq("user_id", user.id)
+          .maybeSingle()
+          .then(({ data }) => (data?.phone as string | null | undefined) ?? "")
+      : Promise.resolve(""),
+  ]);
   // Only methods every ticket in the cart accepts. Organisers can limit a
   // ticket type to specific methods; by default each accepts all of them.
   const paymentMethods = await getEffectivePaymentMethodsForEvent(
@@ -225,6 +239,8 @@ export default async function CheckoutPage({
             paymentMethods={paymentMethods}
             holdSeconds={holdSeconds}
             defaultBuyerEmail={defaultBuyerEmail}
+            defaultBuyerPhone={defaultBuyerPhone}
+            phoneDelivery={phoneDelivery}
           />
         </CheckoutProviderBridge>
       </div>
@@ -242,6 +258,8 @@ export default async function CheckoutPage({
             editTicketsHref={editTicketsHref}
             holdSeconds={holdSeconds}
             defaultBuyerEmail={defaultBuyerEmail}
+            defaultBuyerPhone={defaultBuyerPhone}
+            phoneDelivery={phoneDelivery}
           />
         </CheckoutProviderBridge>
       </div>

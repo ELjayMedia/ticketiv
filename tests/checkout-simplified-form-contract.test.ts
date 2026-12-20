@@ -14,11 +14,13 @@ const CHECKOUTS = [
 
 describe("checkout asks only for what the order uses", () => {
   for (const path of CHECKOUTS) {
-    it(`${path}: email only, no acceptance checkbox, collapsed promo`, () => {
+    it(`${path}: email or phone only, no acceptance checkbox, collapsed promo`, () => {
       const file = source(path)
-      // startCheckoutAction takes the email, cart and promo code — nothing else
-      // typed in checkout reaches the order, so checkout must not ask for it.
-      expect(file).not.toMatch(/attendee(Name|Phone|Details)|buyer(Name|Phone)/)
+      // startCheckoutAction takes the email and/or cellphone (where the tickets
+      // go), cart and promo code — nothing else typed in checkout reaches the
+      // order, so checkout must not ask for it.
+      expect(file).not.toMatch(/attendee(Name|Phone|Details)|buyerName/)
+      expect(file).toContain("<BuyerContactFields")
       expect(file).not.toContain('type="checkbox"')
       expect(file).toContain("checkoutPayBlocker(")
       expect(file).toMatch(/<PromoCodeInput[\s\S]*?collapsible/)
@@ -33,7 +35,7 @@ describe("checkoutPayBlocker", () => {
     expect(checkoutPayBlocker(ok)).toBeNull()
   })
   it("names the single thing in the way", () => {
-    expect(checkoutPayBlocker({ ...ok, buyerEmail: "  " })).toBe("Add your email")
+    expect(checkoutPayBlocker({ ...ok, buyerEmail: "  " })).toBe("Add your email or phone")
     expect(checkoutPayBlocker({ ...ok, buyerEmail: "buyer@example" })).toBe("Check your email")
     expect(checkoutPayBlocker({ ...ok, holdRemaining: 0 })).toBe("Hold expired")
     expect(checkoutPayBlocker({ ...ok, lineCount: 0 })).toBe("Choose tickets")
