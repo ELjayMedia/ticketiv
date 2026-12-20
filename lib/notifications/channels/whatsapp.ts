@@ -4,6 +4,7 @@ import type { EnvSnapshot } from "@/lib/integrations/catalog"
 import { hasRequiredSettings, resolveChannel } from "@/lib/integrations/runtime"
 
 import type { ChannelResult } from "./types"
+import { uatPhoneRecipientAllowed } from "./uat-recipient-guard"
 
 // WhatsApp channel adapter. Provider is selected via WHATSAPP_PROVIDER:
 //   "meta_cloud" — Meta WhatsApp Cloud API (graph.facebook.com)
@@ -60,6 +61,10 @@ export const WHATSAPP_SENDERS: Record<string, WhatsAppSender | undefined> = {
 }
 
 export async function sendWhatsApp(message: WhatsAppMessage): Promise<ChannelResult> {
+  // UAT holds real customer numbers copied from production: never message them.
+  if (!uatPhoneRecipientAllowed(message.to)) {
+    return { status: "skipped", reason: "UAT: number is not on UAT_PHONE_ALLOWLIST", provider: "whatsapp" }
+  }
   const resolved = await resolveChannel("whatsapp")
   const provider = resolved?.integration.selectedBy?.value ?? process.env.WHATSAPP_PROVIDER ?? "whatsapp"
   const apiKey = resolved?.env.WHATSAPP_API_KEY?.trim()

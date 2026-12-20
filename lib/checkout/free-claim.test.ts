@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { isComplimentaryCart, isFreeClaimPilotEvent, isFreeClaimPilotRecipient, isFreeClaimRequestId, normalizeFreeClaimEmail } from "./free-claim"
+import { freeClaimPilotContacts, isComplimentaryCart, isFreeClaimPilotEvent, isFreeClaimPilotPhone, isFreeClaimPilotRecipient, isFreeClaimRequestId, normalizeFreeClaimEmail } from "./free-claim"
 
 describe("free guest checkout eligibility", () => {
   it("uses one explicitly configured UAT event only", () => {
@@ -24,5 +24,24 @@ describe("free guest checkout eligibility", () => {
       expect(normalizeFreeClaimEmail(bad)).toBeNull()
     }
     expect(normalizeFreeClaimEmail(" buyer+uat@example.test ")).toBe("buyer+uat@example.test")
+  })
+})
+
+describe("free claim pilot with a phone", () => {
+  const id = "dd048191-baaf-0000-0000-000000000000"
+  const phoneOnly = { DEPLOYMENT_ENV: "uat", TICKETIV_UAT_FREE_CLAIM_EVENT_ID: id, TICKETIV_UAT_FREE_CLAIM_RECIPIENT_PHONE: "+268 7612 3456" }
+  it("runs with only an approved test phone", () => {
+    expect(isFreeClaimPilotEvent(id, phoneOnly)).toBe(true)
+    expect(isFreeClaimPilotPhone("7612 3456", phoneOnly)).toBe(true)
+    expect(isFreeClaimPilotPhone("7612 3457", phoneOnly)).toBe(false)
+    expect(isFreeClaimPilotPhone("7612 3456", { ...phoneOnly, DEPLOYMENT_ENV: "production" })).toBe(false)
+  })
+  it("needs every given contact approved", () => {
+    const both = { ...phoneOnly, TICKETIV_UAT_FREE_CLAIM_RECIPIENT: "pilot@example.test" }
+    expect(freeClaimPilotContacts(null, "76123456", both)).toEqual({ email: null, phone: "76123456" })
+    expect(freeClaimPilotContacts("pilot@example.test", "76123456", both)).not.toBeNull()
+    expect(freeClaimPilotContacts("other@example.test", "76123456", both)).toBeNull()
+    expect(freeClaimPilotContacts(null, "76000000", both)).toBeNull()
+    expect(freeClaimPilotContacts(null, null, both)).toBeNull()
   })
 })

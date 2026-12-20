@@ -126,6 +126,21 @@ export default async function CheckoutPage({
     redirect(`/events/${id}?${pickerParams.toString()}`);
   }
   const cartLines = mapCheckoutCartLines(cart, mappedTypes);
+  // Tickets can go to a cellphone (WhatsApp / SMS) instead of an email when
+  // a phone channel is configured. Signed-in buyers get their saved number.
+  const [phoneDelivery, defaultBuyerPhone] = await Promise.all([
+    isPhoneTicketDeliveryAvailable(),
+    user && supabase
+      ? // The saved number lives in the owner-only private profile, which the
+        // generated types don't cover yet.
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (supabase.from as any)("user_private_profiles")
+          .select("phone")
+          .eq("user_id", user.id)
+          .maybeSingle()
+          .then(({ data }: { data: { phone?: string | null } | null }) => data?.phone ?? "")
+      : Promise.resolve(""),
+  ]);
   if (isFreeClaimPilotEvent(row.id) && isComplimentaryCart(cartLines)) {
     return (
       <FreeClaimForm
@@ -133,22 +148,12 @@ export default async function CheckoutPage({
         lines={cartLines}
         editTicketsHref={ticketSelectionHref(id, cart)}
         defaultBuyerEmail={defaultBuyerEmail}
+        defaultBuyerPhone={defaultBuyerPhone}
+        phoneDelivery={phoneDelivery}
       />
     );
   }
-  // Tickets can go to a cellphone (WhatsApp / SMS) instead of an email when
-  // a phone channel is configured. Signed-in buyers get their saved number.
-  const [phoneDelivery, defaultBuyerPhone] = await Promise.all([
-    isPhoneTicketDeliveryAvailable(),
-    user && supabase
-      ? supabase
-          .from("profiles")
-          .select("phone")
-          .eq("user_id", user.id)
-          .maybeSingle()
-          .then(({ data }) => (data?.phone as string | null | undefined) ?? "")
-      : Promise.resolve(""),
-  ]);
+
   // Only methods every ticket in the cart accepts. Organisers can limit a
   // ticket type to specific methods; by default each accepts all of them.
   const paymentMethods = await getEffectivePaymentMethodsForEvent(
