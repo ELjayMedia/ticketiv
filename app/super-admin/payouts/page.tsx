@@ -237,7 +237,7 @@ export default async function SuperAdminPayoutsPage({
   }
 
   if (orgIds.length > 0) {
-    const [ledgerRes, payoutBalanceRes] = await Promise.all([
+    const [ledgerRes, payoutBalanceRes, settlementOverrideRes] = await Promise.all([
       admin
         .from("ledger_entries")
         .select("org_id, type, amount_cents, occurred_at")
@@ -246,7 +246,19 @@ export default async function SuperAdminPayoutsPage({
         .from("payouts")
         .select("org_id, amount_cents, status")
         .in("org_id", orgIds),
+      // TICK-540: the owner can shorten or lengthen the 4-day wait per organiser.
+      (admin as any)
+        .from("payout_settlement_overrides")
+        .select("org_id, settlement_hold_days")
+        .in("org_id", orgIds),
     ])
+    if (settlementOverrideRes.error) console.error("[super-admin/payouts] payout_settlement_overrides:", settlementOverrideRes.error)
+    const settlementDaysByOrg = new Map<string, number>(
+      ((settlementOverrideRes.data ?? []) as Array<{ org_id: string; settlement_hold_days: number }>).map((row) => [
+        row.org_id,
+        row.settlement_hold_days,
+      ]),
+    )
 
     if (ledgerRes.error) console.error("[super-admin/payouts] ledger_entries:", ledgerRes.error)
     if (payoutBalanceRes.error) console.error("[super-admin/payouts] payouts:", payoutBalanceRes.error)
@@ -267,6 +279,7 @@ export default async function SuperAdminPayoutsPage({
 
     for (const orgId of orgIds) {
       settlementByOrg.set(orgId, buildSettlementSummary({
+        settlementHoldDays: settlementDaysByOrg.get(orgId),
         ledgerEntries: (ledgerByOrg.get(orgId) ?? []).map((row) => ({
           type: row.type,
           amountCents: row.amount_cents ?? 0,

@@ -3,13 +3,14 @@
  * live in the database (app.event_payout_hold); this module only labels the
  * result and parses owner input. Client-safe: no server imports.
  *
- * Resolution order, first match wins:
+ * Resolution order, first match wins (owner answers, 22 Dec 2026):
  *   cancelled / no-show        → 100%, until the owner resolves it
  *   event has taken place      → 0%
- *   first-time promoter        → 100% (always; overrides cannot lower it)
  *   owner event override       → its percentage
- *   owner promoter override    → its percentage, else the tier it forces
- *   tier from track record     → the tier's percentage
+ *   owner promoter override    → its percentage
+ *   owner tier override        → that tier's percentage
+ *   first-time promoter        → 100%
+ *   tier from track record     → the tier's percentage (new 100%, middle 60% after 3 shows, top 30% after 10)
  *   nothing configured         → 100%
  */
 
@@ -75,4 +76,29 @@ export function moneyInputToCents(value: string, label: string): number {
 export function heldCents(eventNetCents: number, holdBps: number): number {
   if (eventNetCents <= 0 || holdBps <= 0) return 0
   return Math.ceil((eventNetCents * holdBps) / 10000)
+}
+
+/** Settlement wait input: whole days, 0–60. */
+export function settlementDaysInput(value: string): number {
+  const trimmed = value.trim()
+  if (!/^\d{1,2}$/.test(trimmed)) throw new Error("Settlement wait must be a whole number of days")
+  const days = Number(trimmed)
+  if (days > 60) throw new Error("Settlement wait must be between 0 and 60 days")
+  return days
+}
+
+export interface BulkRefundOutcome {
+  sent: number
+  held: number
+  failed: number
+  heldCents: number
+  errors: string[]
+}
+
+/** Owner-screen summary of a bulk refund run. */
+export function describeBulkRefund(outcome: BulkRefundOutcome): string {
+  const parts = [`${outcome.sent} sent`]
+  if (outcome.held) parts.push(`${outcome.held} not sent: held money short (listed under refund shortfalls)`)
+  if (outcome.failed) parts.push(`${outcome.failed} failed at the provider`)
+  return parts.join(" · ")
 }

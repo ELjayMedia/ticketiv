@@ -700,6 +700,49 @@
         "postgres",
         "service_role"
       ]
+    },
+    {
+      "name": "org_settlement_hold_days",
+      "schema": "app",
+      "grantees": [
+        "postgres",
+        "service_role"
+      ],
+      "arguments": "p_org uuid",
+      "securityDefiner": true,
+      "searchPathPinned": true
+    },
+    {
+      "name": "promoter_owed",
+      "schema": "app",
+      "grantees": [
+        "postgres"
+      ],
+      "arguments": "p_org uuid",
+      "securityDefiner": true,
+      "searchPathPinned": true
+    },
+    {
+      "name": "admin_prepare_event_bulk_refunds",
+      "schema": "public",
+      "grantees": [
+        "postgres",
+        "service_role"
+      ],
+      "arguments": "p_event_id uuid, p_reason text, p_actor_id uuid",
+      "securityDefiner": true,
+      "searchPathPinned": true
+    },
+    {
+      "name": "admin_set_settlement_wait_override",
+      "schema": "public",
+      "grantees": [
+        "postgres",
+        "service_role"
+      ],
+      "arguments": "p_org_id uuid, p_settlement_hold_days integer, p_reason text, p_actor_id uuid",
+      "securityDefiner": true,
+      "searchPathPinned": true
     }
   ]
 }

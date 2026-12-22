@@ -193,11 +193,13 @@ begin
     if sqlerrm <> 'funds_held_until_event' then raise; end if;
   end;
 
-  -- Even an owner event override cannot lower a first-timer's hold.
+  -- Owner answer 3 (20261222120000): an owner override wins over the first-timer rule.
   perform public.admin_set_payout_hold_override(null, v_e1, null, 0, 'trusted local promoter', v_owner);
   select * into v_hold from pg_temp.hold(v_e1) as (hold_bps integer, source text);
-  perform pg_temp.expect(v_hold.hold_bps = 10000 and v_hold.source = 'first_time', 'first-time promoters are always 100% held');
+  perform pg_temp.expect(v_hold.hold_bps = 0 and v_hold.source = 'event_override', 'owner override beats first-time');
   perform public.admin_set_payout_hold_override(null, v_e1, null, null, 'clear test override', v_owner);
+  select * into v_hold from pg_temp.hold(v_e1) as (hold_bps integer, source text);
+  perform pg_temp.expect(v_hold.hold_bps = 10000 and v_hold.source = 'first_time', 'without an override, first-timers are 100% held');
 
   -- Only the owner can override.
   begin
@@ -213,16 +215,17 @@ begin
   v_s := pg_temp.summary(v_org);
   perform pg_temp.expect((v_s->>'available_cents')::int = 9500, format('released after show: %s', v_s));
   perform pg_temp.expect((select completed_events from app.promoter_track_record(v_org)) = 1, 'one completed event');
-  perform pg_temp.expect((select tier_key from app.promoter_payout_tier(v_org)) = 'standard', 'one show → standard tier');
+  -- Owner answer 1: 1–2 shows stay in the 100% new tier (standard is retired).
+  perform pg_temp.expect((select tier_key from app.promoter_payout_tier(v_org)) = 'new', 'one show → new tier');
 
   -- Next event: standard tier holds 100% by default.
   v_order_b := pg_temp.paid_order(v_org, v_tt_e2, 1, v_buyer);  -- net 9500 on E2
   select * into v_hold from pg_temp.hold(v_e2) as (hold_bps integer, source text);
-  perform pg_temp.expect(v_hold.hold_bps = 10000 and v_hold.source = 'tier', 'standard tier holds 100% by default');
+  perform pg_temp.expect(v_hold.hold_bps = 10000 and v_hold.source = 'tier', 'one-show promoter still held 100%');
   v_s := pg_temp.summary(v_org);
   perform pg_temp.expect((v_s->>'available_cents')::int = 9500, 'E1 money payable, E2 money held');
 
-  -- Owner lowers the standard tier to 40%.
+  -- Owner re-activates the standard tier at 40% (tiers stay editable).
   perform public.admin_upsert_promoter_tier('standard', 'Standard', 1, 4000, 1, 0, true, 'owner sets standard to 40%', v_owner);
   v_s := pg_temp.summary(v_org);
   perform pg_temp.expect((v_s->>'payout_hold_cents')::int = 3800, format('40%% of 9500 = 3800 held: %s', v_s));
@@ -300,34 +303,29 @@ begin
   end;
   update public.refunds set status = 'cancelled' where id = v_refund;
 
-  -- Face value E100 against E95 held: E5 shortfall, refund blocked and flagged.
+  -- Full ticket price back (E100) against E95 held: owner answer 6 makes the
+  -- E5 fee gap money the promoter owes, not a shortfall. Shortfalls (and the
+  -- owner release) are covered in tick540_owner_answers.sql.
   insert into public.refunds (payment_id, amount_cents, currency, status) values (v_payment, 10000, 'SZL', 'requested')
   returning id into v_refund;
   v_check := public.fn_refund_funding_check(v_refund);
-  perform pg_temp.expect((v_check->>'ok')::boolean = false, format('shortfall must block: %s', v_check));
-  perform pg_temp.expect((v_check->>'covered_from_event_cents')::int = 9500 and (v_check->>'shortfall_cents')::int = 500,
-    format('E95 covered from the event, E5 short: %s', v_check));
+  perform pg_temp.expect((v_check->>'ok')::boolean and (v_check->>'shortfall_cents')::int = 0
+    and (v_check->>'fee_gap_cents')::int = 500 and (v_check->>'covered_from_event_cents')::int = 9500,
+    format('E95 from the event, E5 fee gap owed: %s', v_check));
+  perform pg_temp.expect(not exists (select 1 from public.payout_shortfalls where refund_id = v_refund), 'no shortfall for a fee gap');
   perform pg_temp.expect(exists (
-    select 1 from public.payout_shortfalls where refund_id = v_refund and status = 'open' and shortfall_cents = 500
-      and org_id = v_org_b and event_id = v_e3), 'shortfall flagged for the owner');
-  -- Re-checking does not duplicate the flag.
+    select 1 from public.promoter_fee_debts where refund_id = v_refund and amount_cents = 500 and org_id = v_org_b and event_id = v_e3),
+    'fee gap recorded as owed');
+  -- Re-checking does not duplicate it.
   perform public.fn_refund_funding_check(v_refund);
-  perform pg_temp.expect((select count(*) from public.payout_shortfalls where refund_id = v_refund) = 1, 'one shortfall row per refund');
+  perform pg_temp.expect((select count(*) from public.promoter_fee_debts where refund_id = v_refund) = 1, 'one fee-gap row per refund');
 
-  -- A non-owner cannot release it; the owner can, explicitly.
-  v_check := public.fn_refund_funding_check(v_refund, v_finance);
-  perform pg_temp.expect((v_check->>'ok')::boolean = false, 'finance admin cannot release a shortfall');
-  v_check := public.fn_refund_funding_check(v_refund, v_owner);
-  perform pg_temp.expect((v_check->>'ok')::boolean and (v_check->>'owner_released')::boolean, 'owner releases explicitly');
-  perform pg_temp.expect((select status from public.payout_shortfalls where refund_id = v_refund) = 'owner_released', 'release recorded');
-
-  -- When the promoter's other money covers it, no shortfall: E4 sale (net E95, held, but still promoter money).
+  -- With other unpaid money (E4 sale, net E95, held), the event's money is still used first.
   perform pg_temp.paid_order(v_org_b, v_tt_e4, 1, v_buyer);
   v_check := public.fn_refund_funding_check(v_refund);
-  perform pg_temp.expect((v_check->>'ok')::boolean and (v_check->>'shortfall_cents')::int = 0,
-    format('promoter''s other balance covers the refund: %s', v_check));
-  perform pg_temp.expect((v_check->>'covered_from_event_cents')::int = 9500 and (v_check->>'covered_from_other_cents')::int = 500,
-    format('event funds first, then other: %s', v_check));
+  perform pg_temp.expect((v_check->>'ok')::boolean and (v_check->>'covered_from_event_cents')::int = 9500
+    and (v_check->>'covered_from_other_cents')::int = 0 and (v_check->>'fee_gap_cents')::int = 500,
+    format('event funds first: %s', v_check));
 
   -- Processing the refund writes the face-value ledger line; the fee stays with Ticketiv.
   perform set_config('request.jwt.claims', '{"role":"service_role"}', true);

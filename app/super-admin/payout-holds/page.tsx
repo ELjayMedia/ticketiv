@@ -8,11 +8,13 @@ import { formatHoldBps, payoutHoldSourceLabel } from "@/lib/payouts/hold-policy"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { requireAdminRole } from "@/lib/super-admin/auth"
 import {
+  bulkRefundCancelledEventAction,
   markNoShowAction,
   resolveShortfallAction,
   saveTierAction,
   setEventOverrideAction,
   setPromoterOverrideAction,
+  setSettlementWaitAction,
 } from "./actions"
 
 export const dynamic = "force-dynamic"
@@ -81,6 +83,18 @@ type Profile = {
   override: { tier_id: string | null; hold_bps: number | null; reason: string; set_at: string } | null
   event_overrides: Array<{ event_id: string; hold_bps: number; reason: string; set_at: string }>
   holds: Hold[]
+  settlement_hold_days: number
+  settlement_override: { settlement_hold_days: number; reason: string; set_at: string } | null
+  owed: { owed_cents: number; fee_gap_owed_cents: number; fee_gap_total_cents: number } | null
+  fee_debts: Array<{
+    id: string
+    event_id: string | null
+    order_id: string | null
+    amount_cents: number
+    currency: string
+    created_at: string
+    refund_status: string
+  }>
 }
 
 const STATUS_COPY: Record<string, string> = {
@@ -91,6 +105,9 @@ const STATUS_COPY: Record<string, string> = {
   event_override_cleared: "Event override cleared and logged.",
   no_show_marked: "Event marked as a no-show. Its money stays fully held; refund fans at face value.",
   shortfall_updated: "Shortfall updated.",
+  settlement_saved: "Settlement wait changed for this promoter and logged.",
+  settlement_cleared: "Settlement wait back to the 4-day default; logged.",
+  bulk_refund_done: "Bulk refund run finished.",
 }
 
 function money(cents: number | null | undefined, currency = "SZL") {
@@ -132,7 +149,7 @@ const labelClass = "flex flex-col gap-1 text-[11px] font-semibold text-ink"
 export default async function PayoutHoldsPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ org?: string; status?: string }>
+  searchParams?: Promise<{ org?: string; status?: string; bulk?: string; skipped?: string }>
 }) {
   await requireAdminRole(["super_admin"])
   const params = searchParams ? await searchParams : {}
@@ -190,6 +207,12 @@ export default async function PayoutHoldsPage({
         <Card className="border-accent/30">
           <CardBody className="p-4">
             <p className="text-[13px] font-semibold text-ink">{STATUS_COPY[params.status]}</p>
+            {params.status === "bulk_refund_done" && params.bulk ? (
+              <p className="mt-1 text-[12px] text-ink-2">
+                {params.bulk}
+                {Number(params.skipped ?? 0) > 0 ? ` · ${params.skipped} skipped (refund already in progress or nothing left to refund)` : ""}
+              </p>
+            ) : null}
           </CardBody>
         </Card>
       ) : null}
@@ -413,6 +436,101 @@ export default async function PayoutHoldsPage({
                   </div>
                 </form>
               </div>
+
+              <div className="grid gap-4 lg:grid-cols-2">
+                <div className="flex flex-col gap-3 rounded-[var(--radius-md)] border border-line p-4">
+                  <p className="text-[13px] font-semibold text-ink">Money owed to Ticketiv</p>
+                  <p className="text-[11px] text-ink-3">
+                    Fans get the full ticket price back and the Ticketiv fee is kept, so a refund can leave the promoter owing
+                    the fee. It comes out of their next payout.
+                  </p>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <p className="font-mono text-[10px] uppercase tracking-wider text-ink-3">Owed now</p>
+                      <p className="font-mono text-[14px] font-semibold tabular-nums text-ink">{money(profile.owed?.owed_cents)}</p>
+                      <p className="text-[11px] text-ink-3">of which fee gaps {money(profile.owed?.fee_gap_owed_cents)}</p>
+                    </div>
+                    <div>
+                      <p className="font-mono text-[10px] uppercase tracking-wider text-ink-3">Fee gaps, all time</p>
+                      <p className="font-mono text-[14px] font-semibold tabular-nums text-ink">{money(profile.owed?.fee_gap_total_cents)}</p>
+                    </div>
+                  </div>
+                  {profile.fee_debts.length ? (
+                    <ul className="flex flex-col gap-1 text-[11px] text-ink-2">
+                      {profile.fee_debts.slice(0, 20).map((d) => (
+                        <li key={d.id} className="flex flex-wrap justify-between gap-2">
+                          <span>
+                            {eventTitles.get(d.event_id ?? "") ?? shortId(d.event_id)} ·{" "}
+                            {d.order_id ? (
+                              <Link className="text-accent hover:underline" href={`/super-admin/order/${d.order_id}#refunds`}>order</Link>
+                            ) : "order"}{" "}
+                            · refund {d.refund_status}
+                          </span>
+                          <span className="font-mono tabular-nums">{money(d.amount_cents, d.currency)} · {when(d.created_at)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-[11px] text-ink-3">No fee gaps recorded.</p>
+                  )}
+                </div>
+
+                <form action={setSettlementWaitAction} className="flex flex-col gap-3 rounded-[var(--radius-md)] border border-line p-4">
+                  <input type="hidden" name="org" value={orgId} />
+                  <p className="text-[13px] font-semibold text-ink">Settlement wait</p>
+                  <p className="text-[11px] text-ink-3">
+                    Ticket money waits {profile.settlement_hold_days} day{profile.settlement_hold_days === 1 ? "" : "s"} after payment
+                    before it can be paid out
+                    {profile.settlement_override ? ` (owner override; default 4: ${profile.settlement_override.reason})` : " (default)"}.
+                  </p>
+                  <div className="grid gap-3 sm:grid-cols-[0.5fr_1fr]">
+                    <label className={labelClass}>
+                      Days
+                      <input name="days" inputMode="numeric" className={inputClass} defaultValue={String(profile.settlement_hold_days)} />
+                    </label>
+                    <label className={labelClass}>
+                      Reason (logged)
+                      <input name="reason" required minLength={3} className={inputClass} />
+                    </label>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <Button type="submit" size="sm" variant="accent">Save wait</Button>
+                    {profile.settlement_override ? (
+                      <Button type="submit" size="sm" variant="ghost" name="clear" value="1">Back to 4 days</Button>
+                    ) : null}
+                  </div>
+                </form>
+              </div>
+
+              <form action={bulkRefundCancelledEventAction} className="flex flex-col gap-3 rounded-[var(--radius-md)] border border-line p-4">
+                <input type="hidden" name="org" value={orgId} />
+                <p className="text-[13px] font-semibold text-ink">Refund every fan of a cancelled event</p>
+                <p className="text-[11px] text-ink-3">
+                  One refund per paid order, at the full ticket price; the Ticketiv fee is kept. Each refund goes through the
+                  held-money check: any the promoter&apos;s money can&apos;t cover is not sent and is listed under refund shortfalls.
+                  Orders with a refund already in progress are skipped. Safe to run again.
+                </p>
+                <div className="grid gap-3 sm:grid-cols-[1fr_1fr_0.6fr_auto] sm:items-end">
+                  <label className={labelClass}>
+                    Cancelled event
+                    <select name="event_id" required className={inputClass} defaultValue="">
+                      <option value="" disabled>Choose…</option>
+                      {orgEvents.filter((e) => e.cancelled_at).map((e) => (
+                        <option key={e.id} value={e.id}>{e.title} · {when(e.starts_at)}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className={labelClass}>
+                    Reason (logged)
+                    <input name="reason" required minLength={3} className={inputClass} />
+                  </label>
+                  <label className={labelClass}>
+                    Type &ldquo;refund&rdquo;
+                    <input name="confirm" required pattern="refund" className={inputClass} autoComplete="off" />
+                  </label>
+                  <Button type="submit" size="sm" variant="outline">Refund all</Button>
+                </div>
+              </form>
 
               <form action={markNoShowAction} className="flex flex-col gap-3 rounded-[var(--radius-md)] border border-line p-4">
                 <input type="hidden" name="org" value={orgId} />

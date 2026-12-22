@@ -627,6 +627,9 @@ export async function approveRefundAction(_prev: ConsoleActionResult, formData: 
       result.mode === "automatic"
         ? `Approved. ${formatMoney(refund.amountCents, refund.currency)} was sent to ${result.provider} for refund; the status updates when the provider confirms.`
         : `Approved. ${result.provider} refunds are done by hand: refund ${formatMoney(refund.amountCents, refund.currency)} with the provider, then record its reference on the refund.`
+    if (result.funding?.feeGapCents) {
+      message += ` The ${formatMoney(result.funding.feeGapCents, refund.currency)} Ticketiv fee on it is recorded as owed by the promoter and comes out of their next payout.`
+    }
     if (result.funding?.ownerReleased) {
       message += ` ${formatMoney(result.funding.shortfallCents, refund.currency)} was not covered by the promoter's held funds; it is logged in Payout holds for recovery.`
     }

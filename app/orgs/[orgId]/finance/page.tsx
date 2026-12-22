@@ -77,6 +77,10 @@ interface FinanceSummary {
   pending_settlement_cents: number
   /** TICK-540: ticket money held until events have taken place. */
   payout_hold_cents: number
+  /** TICK-540: what the promoter owes Ticketiv (refunds beyond their money); comes out of the next payout. */
+  owed_to_ticketiv_cents: number
+  /** The part of that owed for the Ticketiv fee on refunded tickets. */
+  fee_gap_owed_cents: number
   settlement_hold_days: number
 }
 
@@ -153,6 +157,8 @@ export default async function OrgFinancePage({
     settled_net_cents: s.settled_net_cents ?? s.net_cents ?? 0,
     pending_settlement_cents: s.pending_settlement_cents ?? Math.max(0, capturedAvailableCents - availableCents),
     payout_hold_cents: s.payout_hold_cents ?? 0,
+    owed_to_ticketiv_cents: s.owed_to_ticketiv_cents ?? 0,
+    fee_gap_owed_cents: s.fee_gap_owed_cents ?? 0,
     settlement_hold_days: s.settlement_hold_days ?? 0,
   }
 
@@ -301,7 +307,7 @@ export default async function OrgFinancePage({
             </div>
 
             {/* TICK-234: Refund rate % and net margin % KPI tiles */}
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
               <KpiTile
                 label="Payable balance"
                 value={fmt(summary.available_cents, summary.currency)}
@@ -312,7 +318,7 @@ export default async function OrgFinancePage({
               <KpiTile
                 label="Pending settlement"
                 value={fmt(summary.pending_settlement_cents, summary.currency)}
-                detail={`${summary.settlement_hold_days}-day provider buffer`}
+                detail={`${summary.settlement_hold_days}-day settlement wait`}
                 icon="trending"
                 tone={summary.pending_settlement_cents > 0 ? "warning" : "neutral"}
               />
@@ -322,6 +328,17 @@ export default async function OrgFinancePage({
                 detail="Released after each show takes place"
                 icon="clock"
                 tone={summary.payout_hold_cents > 0 ? "warning" : "neutral"}
+              />
+              <KpiTile
+                label="Owed to Ticketiv"
+                value={fmt(summary.owed_to_ticketiv_cents, summary.currency)}
+                detail={
+                  summary.fee_gap_owed_cents > 0
+                    ? `Incl. ${fmt(summary.fee_gap_owed_cents, summary.currency)} Ticketiv fee on refunded tickets · taken from your next payout`
+                    : "Taken from your next payout"
+                }
+                icon="receipt"
+                tone={summary.owed_to_ticketiv_cents > 0 ? "warning" : "neutral"}
               />
               <KpiTile
                 label="Pending payout"

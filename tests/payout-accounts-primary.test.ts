@@ -15,7 +15,7 @@ const root = (path: string) => readFileSync(join(process.cwd(), path), "utf8")
 function overview(accounts: OrgPayoutsOverview["accounts"]): OrgPayoutsOverview {
   const zero = {
     grossCents: 0, feesCents: 0, netCents: 0, refundsCents: 0, paidOutCents: 0, pendingPayoutCents: 0,
-    availableCents: 0, capturedAvailableCents: 0, settledNetCents: 0, pendingSettlementCents: 0, settlementHoldDays: 4, payoutHoldCents: 0,
+    availableCents: 0, capturedAvailableCents: 0, settledNetCents: 0, pendingSettlementCents: 0, settlementHoldDays: 4, payoutHoldCents: 0, owedToTicketivCents: 0, feeGapOwedCents: 0,
   }
   return {
     orgId: "o1", orgName: "Org", currency: "SZL", availableBalanceCents: 0, onHoldCents: 0, lifetimeGrossCents: 0,

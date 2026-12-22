@@ -5,7 +5,13 @@ import { redirect } from "next/navigation"
 
 import { createAdminClient } from "@/lib/supabase/admin"
 import { requireAdminRole } from "@/lib/super-admin/auth"
-import { moneyInputToCents, percentInputToBps } from "@/lib/payouts/hold-policy"
+import { dispatchBulkRefunds } from "@/lib/payouts/bulk-refund"
+import {
+  describeBulkRefund,
+  moneyInputToCents,
+  percentInputToBps,
+  settlementDaysInput,
+} from "@/lib/payouts/hold-policy"
 
 /**
  * TICK-540 owner controls: promoter tiers, payout-hold overrides, no-show
@@ -35,8 +41,8 @@ function optionalUuid(formData: FormData, key: string, label: string) {
   return value
 }
 
-function backTo(orgId: string | null, status: string): never {
-  const params = new URLSearchParams({ status })
+function backTo(orgId: string | null, status: string, extra: Record<string, string> = {}): never {
+  const params = new URLSearchParams({ status, ...extra })
   if (orgId) params.set("org", orgId)
   redirect(`${PAGE}?${params.toString()}`)
 }
@@ -156,4 +162,58 @@ export async function resolveShortfallAction(formData: FormData) {
 
   refresh()
   backTo(optionalUuid(formData, "org", "Promoter"), "shortfall_updated")
+}
+
+/** Owner answer 4: shorten or lengthen the 4-day settlement wait for one organiser, or clear it. */
+export async function setSettlementWaitAction(formData: FormData) {
+  const { user } = await requireAdminRole(["super_admin"])
+  const orgId = optionalUuid(formData, "org", "Promoter")
+  if (!orgId) throw new Error("Promoter is required")
+  const clear = text(formData, "clear") === "1"
+
+  const admin = createAdminClient()
+  const { error } = await (admin as any).rpc("admin_set_settlement_wait_override", {
+    p_org_id: orgId,
+    p_settlement_hold_days: clear ? null : settlementDaysInput(required(formData, "days", "Settlement wait")),
+    p_reason: required(formData, "reason", "Reason"),
+    p_actor_id: user.id,
+  })
+  if (error) throw new Error(error.message)
+
+  refresh()
+  revalidatePath(`/orgs/${orgId}/finance`)
+  revalidatePath("/super-admin/payouts")
+  backTo(orgId, clear ? "settlement_cleared" : "settlement_saved")
+}
+
+/**
+ * Owner answer 5: refund every paid order of a cancelled event at the full
+ * ticket price. The database prepares the refunds; each one then goes
+ * through initiateRefund, i.e. the same held-money check as any refund. A
+ * refund that fails it is not sent and its shortfall is listed on this page.
+ */
+export async function bulkRefundCancelledEventAction(formData: FormData) {
+  const { user } = await requireAdminRole(["super_admin"])
+  const orgId = optionalUuid(formData, "org", "Promoter")
+  const eventId = optionalUuid(formData, "event_id", "Event")
+  if (!eventId) throw new Error("Event is required")
+  if (text(formData, "confirm") !== "refund") throw new Error('Type "refund" to confirm')
+
+  const admin = createAdminClient()
+  const { data, error } = await (admin as any).rpc("admin_prepare_event_bulk_refunds", {
+    p_event_id: eventId,
+    p_reason: required(formData, "reason", "Reason"),
+    p_actor_id: user.id,
+  })
+  if (error) throw new Error(error.message)
+
+  const refundIds = Array.isArray(data?.refund_ids) ? (data.refund_ids as string[]) : []
+  const outcome = await dispatchBulkRefunds(refundIds)
+
+  refresh()
+  if (orgId) revalidatePath(`/orgs/${orgId}/finance`)
+  backTo(orgId, "bulk_refund_done", {
+    bulk: describeBulkRefund(outcome),
+    skipped: String(Number(data?.skipped ?? 0)),
+  })
 }

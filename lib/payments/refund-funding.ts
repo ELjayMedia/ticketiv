@@ -2,7 +2,9 @@
  * TICK-540 refund funding. Before a requested refund is sent, the database
  * (public.fn_refund_funding_check) measures it against the promoter's money
  * Ticketiv still holds: that event's funds first, then the promoter's other
- * unpaid balance. If they do not cover it, the shortfall is recorded in
+ * unpaid balance. The Ticketiv fee on refunded tickets (the "fee gap") is
+ * let through and recorded as money the promoter owes, taken from their next
+ * payout. If the rest is not covered, the shortfall is recorded in
  * public.payout_shortfalls and the refund is not sent: Ticketiv's own money
  * is never used automatically. Only the owner can release it, explicitly.
  *
@@ -18,6 +20,8 @@ export interface RefundFundingCheck {
   refundAmountCents: number
   faceValueRemainingCents: number
   promoterFundsCents: number
+  /** Owner answer 6: refunded face value beyond the promoter's net on the order; owed by the promoter. */
+  feeGapCents: number
   coveredFromEventCents: number
   coveredFromOtherCents: number
   coveredCents: number
@@ -47,6 +51,7 @@ export function parseRefundFundingCheck(raw: unknown): RefundFundingCheck {
     refundAmountCents: num(row.refund_amount_cents),
     faceValueRemainingCents: num(row.face_value_remaining_cents),
     promoterFundsCents: num(row.promoter_funds_cents),
+    feeGapCents: Math.max(0, num(row.fee_gap_cents)),
     coveredFromEventCents: num(row.covered_from_event_cents),
     coveredFromOtherCents: num(row.covered_from_other_cents),
     coveredCents: num(row.covered_cents),

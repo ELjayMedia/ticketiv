@@ -373,6 +373,21 @@ describe("phase 2: money and access", () => {
     expect(mocks.initiateRefund).toHaveBeenLastCalledWith(REFUND, { ownerReleaseBy: mocks.context.user.id })
   })
 
+  it("TICK-540: tells the owner when a full refund leaves the promoter owing the Ticketiv fee", async () => {
+    const REFUND = "44444444-4444-4444-8444-444444444445"
+    const { parseRefundFundingCheck } = await import("@/lib/payments/refund-funding")
+    mocks.context.role = "super_admin"
+    mocks.rows.refunds = { id: REFUND, status: "requested", amount_cents: 10000, currency: "SZL", payments: { order_id: ORDER, orders: { org_id: null } } }
+    mocks.initiateRefund.mockResolvedValueOnce({
+      ok: true, refundId: REFUND, provider: "paystack", mode: "automatic", status: "processing",
+      funding: parseRefundFundingCheck({
+        ok: true, refund_id: REFUND, currency: "SZL", refund_amount_cents: 10000, covered_cents: 9500, fee_gap_cents: 500,
+      }),
+    })
+    const done = await approveRefundAction(IDLE_RESULT, form({ refundId: REFUND, reason: "Event cancelled by promoter" }))
+    expect(done).toMatchObject({ status: "done", message: expect.stringContaining("SZL 5.00 Ticketiv fee on it is recorded as owed by the promoter") })
+  })
+
   it("keeps pausing sales to event ops and the owner, with a reason", async () => {
     mocks.context.role = "support_admin"
     expect((await pauseSalesAction(IDLE_RESULT, form({ ticketTypeId: ITEM, reason: "Venue capacity was reduced" }))).status).toBe("error")
