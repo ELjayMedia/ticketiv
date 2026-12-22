@@ -24,7 +24,8 @@ export function RefundApprovalButton({
     setBusy(true)
     setError("")
     try {
-      await approveRefundAction(orgId, eventId, refundId)
+      const result = await approveRefundAction(orgId, eventId, refundId)
+      if ("heldForReview" in result && result.heldForReview) setError(result.message)
       router.refresh()
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to start refund")

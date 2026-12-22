@@ -40,7 +40,7 @@ function moneyToCents(value: string, label: string) {
 
 /**
  * Set Ticketiv's platform-wide fee (percent of each ticket + fixed amount per
- * ticket). Applies to orders placed from now on; existing orders keep the
+ * ticket, never less than the minimum per ticket). Applies to orders placed from now on; existing orders keep the
  * rate they were placed with. The database function versions the setting
  * and writes the audit entry atomically.
  */
@@ -48,11 +48,14 @@ export async function setPlatformFeeAction(formData: FormData) {
   const { user } = await requireAdminRole(["super_admin"])
   const percentBps = percentToBps(requiredString(formData, "percent"), "Percentage")
   const fixedPerTicketCents = moneyToCents(requiredString(formData, "fixed_per_ticket"), "Fixed fee per ticket")
+  // TICK-539: the least Ticketiv takes on a paid ticket (E2.50 at launch).
+  const minPerTicketCents = moneyToCents(requiredString(formData, "min_per_ticket"), "Minimum fee per ticket")
 
   const admin = createAdminClient()
   const { data, error } = await (admin as any).rpc("admin_set_platform_fee", {
     p_percent_bps: percentBps,
     p_fixed_per_ticket_cents: fixedPerTicketCents,
+    p_min_per_ticket_cents: minPerTicketCents,
     p_actor_id: user.id,
   })
 

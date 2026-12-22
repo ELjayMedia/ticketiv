@@ -342,8 +342,35 @@ describe("phase 2: money and access", () => {
     mocks.initiateRefund.mockResolvedValue({ ok: true, refundId: REFUND, provider: "paystack", mode: "automatic", status: "processing" })
     const ok = await approveRefundAction(IDLE_RESULT, form({ refundId: REFUND, reason: "Event moved, buyer can't come" }))
     expect(ok).toMatchObject({ status: "done", message: expect.stringContaining("sent to paystack") })
-    expect(mocks.initiateRefund).toHaveBeenCalledWith(REFUND)
+    // Without the explicit release, the owner's approval never covers a shortfall (TICK-540).
+    expect(mocks.initiateRefund).toHaveBeenCalledWith(REFUND, { ownerReleaseBy: null })
     expect(mocks.inserts.find((i) => i.table === "audit_log")!.row.changes).toMatchObject({ action: "approve_refund", order_id: ORDER })
+  })
+
+  it("TICK-540: holds a refund the promoter's funds don't cover unless the owner releases it", async () => {
+    const REFUND = "44444444-4444-4444-8444-444444444444"
+    const { RefundFundingShortfallError, parseRefundFundingCheck } = await import("@/lib/payments/refund-funding")
+    mocks.context.role = "super_admin"
+    mocks.rows.refunds = { id: REFUND, status: "requested", amount_cents: 10000, currency: "SZL", payments: { order_id: ORDER, orders: { org_id: null } } }
+    const shortfall = parseRefundFundingCheck({
+      ok: false, refund_id: REFUND, currency: "SZL", refund_amount_cents: 10000, covered_cents: 9500, shortfall_cents: 500,
+    })
+
+    mocks.initiateRefund.mockRejectedValueOnce(new RefundFundingShortfallError(shortfall))
+    const held = await approveRefundAction(IDLE_RESULT, form({ refundId: REFUND, reason: "Event cancelled by promoter" }))
+    expect(held).toMatchObject({ status: "error", message: expect.stringContaining("SZL 5.00") })
+    expect(held).toMatchObject({ message: expect.stringContaining("Release despite shortfall") })
+
+    mocks.initiateRefund.mockResolvedValueOnce({
+      ok: true, refundId: REFUND, provider: "paystack", mode: "automatic", status: "processing",
+      funding: { ...shortfall, ok: true, ownerReleased: true },
+    })
+    const released = await approveRefundAction(
+      IDLE_RESULT,
+      form({ refundId: REFUND, reason: "Event cancelled by promoter", releaseShortfall: "1" }),
+    )
+    expect(released).toMatchObject({ status: "done", message: expect.stringContaining("logged in Payout holds") })
+    expect(mocks.initiateRefund).toHaveBeenLastCalledWith(REFUND, { ownerReleaseBy: mocks.context.user.id })
   })
 
   it("keeps pausing sales to event ops and the owner, with a reason", async () => {

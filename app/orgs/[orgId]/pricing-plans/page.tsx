@@ -33,11 +33,11 @@ export default async function PricingPlansPage({ params }: { params: Promise<{ o
 
   const { data: setting } = await (supabase as any)
     .from("platform_fee_settings")
-    .select("percent_bps, fixed_per_ticket_cents, currency, effective_from")
+    .select("percent_bps, fixed_per_ticket_cents, min_per_ticket_cents, currency, effective_from")
     .eq("active", true)
     .maybeSingle()
   const rate = rateFromSettingRow(setting)
-  const hasFee = rate.percentBps > 0 || rate.fixedPerTicketCents > 0
+  const hasFee = rate.percentBps > 0 || rate.fixedPerTicketCents > 0 || rate.minPerTicketCents > 0
 
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-8 sm:px-6">

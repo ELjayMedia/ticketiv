@@ -75,6 +75,8 @@ interface FinanceSummary {
   captured_available_cents: number
   settled_net_cents: number
   pending_settlement_cents: number
+  /** TICK-540: ticket money held until events have taken place. */
+  payout_hold_cents: number
   settlement_hold_days: number
 }
 
@@ -150,6 +152,7 @@ export default async function OrgFinancePage({
     captured_available_cents: capturedAvailableCents,
     settled_net_cents: s.settled_net_cents ?? s.net_cents ?? 0,
     pending_settlement_cents: s.pending_settlement_cents ?? Math.max(0, capturedAvailableCents - availableCents),
+    payout_hold_cents: s.payout_hold_cents ?? 0,
     settlement_hold_days: s.settlement_hold_days ?? 0,
   }
 
@@ -298,7 +301,7 @@ export default async function OrgFinancePage({
             </div>
 
             {/* TICK-234: Refund rate % and net margin % KPI tiles */}
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
               <KpiTile
                 label="Payable balance"
                 value={fmt(summary.available_cents, summary.currency)}
@@ -312,6 +315,13 @@ export default async function OrgFinancePage({
                 detail={`${summary.settlement_hold_days}-day provider buffer`}
                 icon="trending"
                 tone={summary.pending_settlement_cents > 0 ? "warning" : "neutral"}
+              />
+              <KpiTile
+                label="Held until event"
+                value={fmt(summary.payout_hold_cents, summary.currency)}
+                detail="Released after each show takes place"
+                icon="clock"
+                tone={summary.payout_hold_cents > 0 ? "warning" : "neutral"}
               />
               <KpiTile
                 label="Pending payout"

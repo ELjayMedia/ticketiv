@@ -14,6 +14,7 @@ type FeeSettingRow = {
   id: string
   percent_bps: number
   fixed_per_ticket_cents: number
+  min_per_ticket_cents: number
   currency: string
   active: boolean
   effective_from: string
@@ -36,6 +37,7 @@ function shortId(value: string | null | undefined) {
 /**
  * `/super-admin/pricing` — Ticketiv's platform fee. One rate for every
  * organisation: a percentage of each ticket plus a fixed amount per ticket,
+ * never less than a minimum per ticket (TICK-539),
  * deducted from organizer payouts (buyers pay the ticket price). Stored in
  * public.platform_fee_settings and changed via admin_set_platform_fee.
  */
@@ -50,7 +52,7 @@ export default async function SuperAdminPricingPage({
 
   const { data, error } = await (admin as any)
     .from("platform_fee_settings")
-    .select("id, percent_bps, fixed_per_ticket_cents, currency, active, effective_from, created_by")
+    .select("id, percent_bps, fixed_per_ticket_cents, min_per_ticket_cents, currency, active, effective_from, created_by")
     .order("effective_from", { ascending: false })
     .limit(50)
   if (error) throw new Error(error.message)
@@ -140,9 +142,14 @@ export default async function SuperAdminPricingPage({
               Withdrawal fees and minimum payout thresholds stay outside order math. They are not changed by this screen;
               the platform fee is recorded on each order when it is placed and settles into the ledger at payment.
             </p>
-            <Link href="/super-admin/payouts" className="mt-4 inline-flex text-[12px] font-semibold text-accent underline-offset-4 hover:underline">
-              Open payout operations
-            </Link>
+            <div className="mt-4 flex flex-col gap-2">
+              <Link href="/super-admin/payout-holds" className="inline-flex text-[12px] font-semibold text-accent underline-offset-4 hover:underline">
+                Payout holds and promoter tiers
+              </Link>
+              <Link href="/super-admin/payouts" className="inline-flex text-[12px] font-semibold text-accent underline-offset-4 hover:underline">
+                Open payout operations
+              </Link>
+            </div>
           </CardBody>
         </Card>
       </div>

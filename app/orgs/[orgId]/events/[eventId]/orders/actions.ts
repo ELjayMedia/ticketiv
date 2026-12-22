@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache"
 import { initiateRefund } from "@/lib/payments/refunds"
+import { isRefundFundingShortfallError } from "@/lib/payments/refund-funding"
 import { createServerSupabaseClient } from "@/lib/supabase-server"
 
 const SUPPORT_ROLES = new Set([
@@ -42,6 +43,44 @@ async function requireEventSupportAccess(orgId: string, eventId: string) {
   if (!event) throw new Error("Event not found")
 
   return { supabase, userId: user.id }
+}
+
+/**
+ * TICK-540: a refund the promoter's held funds do not cover stays "requested"
+ * and is flagged for the owner instead of being sent. Record that on the
+ * order's audit trail and tell the organiser.
+ */
+async function holdRefundForReview(
+  supabase: Awaited<ReturnType<typeof requireEventSupportAccess>>["supabase"],
+  params: { orgId: string; eventId: string; userId: string; refundId: string; orderId: string; error: unknown },
+) {
+  if (!isRefundFundingShortfallError(params.error)) throw params.error
+  const check = params.error.check
+  await supabase.from("audit_log").insert({
+    org_id: params.orgId,
+    actor_id: params.userId,
+    table_name: "refunds",
+    record_id: params.refundId,
+    action: "other",
+    changes: {
+      event_type: "refund_held_for_shortfall",
+      refund_id: params.refundId,
+      order_id: params.orderId,
+      event_id: params.eventId,
+      covered_cents: check.coveredCents,
+      shortfall_cents: check.shortfallCents,
+      currency: check.currency,
+    },
+  })
+  revalidatePath(`/orgs/${params.orgId}/events/${params.eventId}/orders/${params.orderId}`)
+  return {
+    ok: true as const,
+    refundId: params.refundId,
+    heldForReview: true as const,
+    message:
+      "Your held ticket money doesn't cover this refund, so Ticketiv will review it before it is sent. " +
+      "The request is saved and the buyer's ticket stays as it is until then.",
+  }
 }
 
 export async function initiateRefundAction(
@@ -156,7 +195,12 @@ export async function initiateRefundAction(
   })
   if (auditError) throw new Error(`Refund created but audit logging failed: ${auditError.message}`)
 
-  const provider = await initiateRefund(refund.id)
+  let provider: Awaited<ReturnType<typeof initiateRefund>>
+  try {
+    provider = await initiateRefund(refund.id)
+  } catch (error) {
+    return holdRefundForReview(supabase, { orgId, eventId, userId, refundId: refund.id, orderId: order.id, error })
+  }
 
   await supabase.from("audit_log").insert({
     org_id: orgId,
@@ -200,7 +244,12 @@ export async function approveRefundAction(orgId: string, eventId: string, refund
     throw new Error(`Refund cannot be approved from status: ${refund.status}`)
   }
 
-  const provider = await initiateRefund(refundId)
+  let provider: Awaited<ReturnType<typeof initiateRefund>>
+  try {
+    provider = await initiateRefund(refundId)
+  } catch (error) {
+    return holdRefundForReview(supabase, { orgId, eventId, userId, refundId, orderId: order.id, error })
+  }
 
   await supabase.from("audit_log").insert({
     org_id: orgId,

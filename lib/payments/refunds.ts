@@ -2,6 +2,11 @@ import "server-only"
 
 import { initiateMomoRefund, reconcileMomoRefund } from "@/lib/payments/momo-refunds"
 import { initiatePaystackRefund, reconcilePaystackRefund } from "@/lib/payments/paystack-refunds"
+import {
+  parseRefundFundingCheck,
+  RefundFundingShortfallError,
+  type RefundFundingCheck,
+} from "@/lib/payments/refund-funding"
 import { isCheckoutProvider, type CheckoutPaymentProvider } from "@/lib/payments/providers/catalog"
 import { createAdminClient } from "@/lib/supabase/admin"
 import type { Json } from "@/types/database"
@@ -20,6 +25,16 @@ export type RefundDispatchResult = {
   alreadyFinal?: boolean
   needsReconciliation?: boolean
   result?: unknown
+  funding?: RefundFundingCheck
+}
+
+export type InitiateRefundOptions = {
+  /**
+   * The owner's user id when they explicitly release a refund that the
+   * promoter's held funds do not cover (TICK-540). Recorded on the shortfall;
+   * the database ignores it unless the user is an active super admin.
+   */
+  ownerReleaseBy?: string | null
 }
 
 type RefundAdapterResult = { status: string } & Record<string, unknown>
@@ -170,10 +185,45 @@ function refundAdapterFor(provider: string): RefundAdapter | null {
   return isCheckoutProvider(provider) ? REFUND_ADAPTERS[provider] ?? null : null
 }
 
+/**
+ * TICK-540: before a requested refund leaves Ticketiv, check that the
+ * promoter's held funds cover it (and that it is within face value). A
+ * shortfall is recorded for the owner and the refund is not sent.
+ */
+export async function checkRefundFunding(
+  refundId: string,
+  options: InitiateRefundOptions = {},
+): Promise<RefundFundingCheck> {
+  const admin = createAdminClient()
+  const { data, error } = await (admin as any).rpc("fn_refund_funding_check", {
+    p_refund_id: refundId,
+    p_owner_release_by: options.ownerReleaseBy ?? null,
+  })
+  if (error) {
+    const message = String(error.message ?? "")
+    if (message.includes("refund_exceeds_face_value")) {
+      throw new Error("Refund is more than the ticket's face value. The Ticketiv fee is non-refundable.")
+    }
+    throw new Error(`Unable to check refund funding: ${message}`)
+  }
+  return parseRefundFundingCheck(data)
+}
+
 /** Submit an approved refund through the adapter that owns the payment. */
-export async function initiateRefund(refundId: string): Promise<RefundDispatchResult> {
+export async function initiateRefund(
+  refundId: string,
+  options: InitiateRefundOptions = {},
+): Promise<RefundDispatchResult> {
   const context = await loadRefundContext(refundId)
   const adapter = refundAdapterFor(context.provider)
+
+  // Only a refund that has not been sent yet is checked; adapters stay
+  // idempotent for refunds already submitted or final.
+  let funding: RefundFundingCheck | undefined
+  if (context.status === "requested") {
+    funding = await checkRefundFunding(refundId, options)
+    if (!funding.ok) throw new RefundFundingShortfallError(funding)
+  }
 
   if (adapter) {
     const result = await adapter.initiate(refundId)
@@ -183,10 +233,11 @@ export async function initiateRefund(refundId: string): Promise<RefundDispatchRe
       refundId,
       provider: context.provider,
       mode: "automatic",
+      funding,
     }
   }
 
-  return claimManualRefund(context)
+  return { ...(await claimManualRefund(context)), funding }
 }
 
 /** Reconcile a refund through the adapter that owns its provider state. */

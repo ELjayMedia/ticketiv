@@ -1,15 +1,152 @@
 {
   "functions": [
     {
-      "schema": "public",
-      "name": "admin_set_platform_fee",
-      "arguments": "p_percent_bps integer, p_fixed_per_ticket_cents integer, p_actor_id uuid",
+      "name": "event_payout_hold",
+      "schema": "app",
+      "grantees": [
+        "postgres"
+      ],
+      "arguments": "p_event uuid",
       "securityDefiner": true,
-      "searchPathPinned": true,
+      "searchPathPinned": true
+    },
+    {
+      "name": "is_owner_admin",
+      "schema": "app",
       "grantees": [
         "postgres",
         "service_role"
-      ]
+      ],
+      "arguments": "p_user uuid",
+      "securityDefiner": true,
+      "searchPathPinned": true
+    },
+    {
+      "name": "order_event_id",
+      "schema": "app",
+      "grantees": [
+        "postgres"
+      ],
+      "arguments": "p_order uuid",
+      "securityDefiner": true,
+      "searchPathPinned": true
+    },
+    {
+      "name": "org_payout_holds",
+      "schema": "app",
+      "grantees": [
+        "postgres"
+      ],
+      "arguments": "p_org uuid",
+      "securityDefiner": true,
+      "searchPathPinned": true
+    },
+    {
+      "name": "payout_hold_change_log_append_only",
+      "schema": "app",
+      "grantees": [
+        "postgres"
+      ],
+      "arguments": "",
+      "securityDefiner": false,
+      "searchPathPinned": true
+    },
+    {
+      "name": "promoter_payout_tier",
+      "schema": "app",
+      "grantees": [
+        "postgres"
+      ],
+      "arguments": "p_org uuid",
+      "securityDefiner": true,
+      "searchPathPinned": true
+    },
+    {
+      "name": "promoter_track_record",
+      "schema": "app",
+      "grantees": [
+        "postgres"
+      ],
+      "arguments": "p_org uuid",
+      "securityDefiner": true,
+      "searchPathPinned": true
+    },
+    {
+      "name": "admin_mark_event_no_show",
+      "schema": "public",
+      "grantees": [
+        "postgres",
+        "service_role"
+      ],
+      "arguments": "p_event_id uuid, p_reason text, p_actor_id uuid",
+      "securityDefiner": true,
+      "searchPathPinned": true
+    },
+    {
+      "name": "admin_promoter_payout_profile",
+      "schema": "public",
+      "grantees": [
+        "postgres",
+        "service_role"
+      ],
+      "arguments": "p_org_id uuid",
+      "securityDefiner": true,
+      "searchPathPinned": true
+    },
+    {
+      "name": "admin_resolve_payout_shortfall",
+      "schema": "public",
+      "grantees": [
+        "postgres",
+        "service_role"
+      ],
+      "arguments": "p_shortfall_id uuid, p_status text, p_note text, p_actor_id uuid",
+      "securityDefiner": true,
+      "searchPathPinned": true
+    },
+    {
+      "name": "admin_set_payout_hold_override",
+      "schema": "public",
+      "grantees": [
+        "postgres",
+        "service_role"
+      ],
+      "arguments": "p_org_id uuid, p_event_id uuid, p_tier_id uuid, p_hold_bps integer, p_reason text, p_actor_id uuid",
+      "securityDefiner": true,
+      "searchPathPinned": true
+    },
+    {
+      "name": "admin_set_platform_fee",
+      "schema": "public",
+      "grantees": [
+        "postgres",
+        "service_role"
+      ],
+      "arguments": "p_percent_bps integer, p_fixed_per_ticket_cents integer, p_min_per_ticket_cents integer, p_actor_id uuid",
+      "securityDefiner": true,
+      "searchPathPinned": true
+    },
+    {
+      "name": "admin_upsert_promoter_tier",
+      "schema": "public",
+      "grantees": [
+        "postgres",
+        "service_role"
+      ],
+      "arguments": "p_key text, p_name text, p_rank integer, p_pre_event_hold_bps integer, p_min_completed_events integer, p_min_lifetime_net_cents bigint, p_active boolean, p_reason text, p_actor_id uuid",
+      "securityDefiner": true,
+      "searchPathPinned": true
+    },
+    {
+      "name": "fn_refund_funding_check",
+      "schema": "public",
+      "grantees": [
+        "postgres",
+        "service_role"
+      ],
+      "arguments": "p_refund_id uuid, p_owner_release_by uuid",
+      "securityDefiner": true,
+      "searchPathPinned": true
     },
     {
       "schema": "app",

@@ -12,7 +12,7 @@ import {
 } from "@/lib/fees/platform-fee"
 import { setPlatformFeeAction } from "./actions"
 
-const EXAMPLE_PRICES_CENTS = [0, 5000, 15000, 50000]
+const EXAMPLE_PRICES_CENTS = [0, 2000, 5000, 15000, 50000]
 
 function toCents(value: string): number | null {
   if (!/^\d+(?:\.\d{1,2})?$/.test(value.trim())) return null
@@ -28,23 +28,26 @@ function toBps(value: string): number | null {
 export function PlatformFeeForm({ current }: { current: PlatformFeeRate }) {
   const [percent, setPercent] = useState((current.percentBps / 100).toFixed(2))
   const [fixed, setFixed] = useState((current.fixedPerTicketCents / 100).toFixed(2))
+  const [minimum, setMinimum] = useState((current.minPerTicketCents / 100).toFixed(2))
   const currency: Currency = current.currency
 
   const preview = useMemo<PlatformFeeRate | null>(() => {
     const bps = toBps(percent)
     const cents = toCents(fixed)
-    if (bps === null || cents === null) return null
-    return { percentBps: bps, fixedPerTicketCents: cents, currency }
-  }, [percent, fixed, currency])
+    const minCents = toCents(minimum)
+    if (bps === null || cents === null || minCents === null) return null
+    return { percentBps: bps, fixedPerTicketCents: cents, minPerTicketCents: minCents, currency }
+  }, [percent, fixed, minimum, currency])
 
   const unchanged =
     preview !== null &&
     preview.percentBps === current.percentBps &&
-    preview.fixedPerTicketCents === current.fixedPerTicketCents
+    preview.fixedPerTicketCents === current.fixedPerTicketCents &&
+    preview.minPerTicketCents === current.minPerTicketCents
 
   return (
     <form action={setPlatformFeeAction} className="flex flex-col gap-5">
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-4 sm:grid-cols-3">
         <label className="flex flex-col gap-1.5 text-[12px] font-semibold text-ink" htmlFor="fee-percent">
           Percentage of each ticket
           <div className="flex items-stretch overflow-hidden rounded-[var(--radius)] border border-line-2 bg-surface focus-within:border-accent">
@@ -80,13 +83,33 @@ export function PlatformFeeForm({ current }: { current: PlatformFeeRate }) {
           </div>
           <span id="fee-fixed-hint" className="font-normal text-ink-3">Added to every paid ticket. Use 0 for none.</span>
         </label>
+
+        <label className="flex flex-col gap-1.5 text-[12px] font-semibold text-ink" htmlFor="fee-minimum">
+          Minimum fee per ticket
+          <div className="flex items-stretch overflow-hidden rounded-[var(--radius)] border border-line-2 bg-surface focus-within:border-accent">
+            <span className="flex items-center border-r border-line px-3 font-mono text-[13px] text-ink-3">{currency}</span>
+            <input
+              id="fee-minimum"
+              name="min_per_ticket"
+              inputMode="decimal"
+              value={minimum}
+              onChange={(e) => setMinimum(e.target.value)}
+              className="w-full bg-transparent px-3 py-2.5 font-mono text-[14px] text-ink focus:outline-none"
+              aria-describedby="fee-minimum-hint"
+              required
+            />
+          </div>
+          <span id="fee-minimum-hint" className="font-normal text-ink-3">
+            Ticketiv takes at least this on every paid ticket. Use 0 for none.
+          </span>
+        </label>
       </div>
 
       <div className="rounded-[var(--radius-md)] border border-line bg-surface-2 p-4">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <p className="font-mono text-[10px] uppercase tracking-wider text-ink-3">Preview</p>
           <p className="text-[13px] font-semibold text-ink">
-            {preview ? formatPlatformFeeRate(preview) : "Enter a valid percentage and amount"}
+            {preview ? formatPlatformFeeRate(preview) : "Enter a valid percentage and amounts"}
           </p>
         </div>
         {preview ? (
@@ -110,8 +133,9 @@ export function PlatformFeeForm({ current }: { current: PlatformFeeRate }) {
           </table>
         ) : null}
         <p className="mt-3 text-[12px] leading-5 text-ink-3">
-          Buyers always pay the ticket price. The fee is deducted from the organizer&apos;s payout, never exceeds the
-          ticket price, and free tickets pay nothing.
+          Buyers always pay the ticket price. The fee is the percentage plus the fixed amount, or the minimum if that
+          is more. It is deducted from the organizer&apos;s payout, never exceeds the ticket price, and free tickets pay
+          nothing.
         </p>
       </div>
 
