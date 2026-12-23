@@ -15,6 +15,7 @@ import {
 import { renderTicketImage } from "@/lib/tickets/ticket-image";
 import type { TicketViewProp } from "@/lib/mappers/tickets";
 import { CheckInCelebration } from "@/components/tickets/check-in-celebration";
+import { FanRefundRules } from "@/components/quiet/refund/fan-refund-rules";
 import { useTicketCheckIns, type TicketCheckIn } from "@/lib/hooks/use-ticket-check-ins";
 import {
   getOfflineTicketState,
@@ -792,6 +793,11 @@ export function TicketView({
               )}
             </div>
           )}
+
+          <div className="mx-5 mb-5 mt-1 rounded-[var(--radius-md)] bg-surface-2 px-4 py-3">
+            <div className="font-mono text-[10px] uppercase tracking-wider text-ink-3">If plans change</div>
+            <FanRefundRules className="mt-1.5" />
+          </div>
         </ModalContent>
       </Modal>
     </>
