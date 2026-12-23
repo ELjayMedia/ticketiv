@@ -5,6 +5,7 @@ import { Button } from "@/components/quiet/ui/button"
 import { Card, CardBody, CardDivider } from "@/components/quiet/ui/card"
 import { Chip } from "@/components/quiet/ui/chip"
 import { formatHoldBps, payoutHoldSourceLabel } from "@/lib/payouts/hold-policy"
+import { parsePayoutPosition, settlementRuleCopy } from "@/lib/payouts/payout-position"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { requireAdminRole } from "@/lib/super-admin/auth"
 import {
@@ -83,6 +84,7 @@ type Profile = {
   override: { tier_id: string | null; hold_bps: number | null; reason: string; set_at: string } | null
   event_overrides: Array<{ event_id: string; hold_bps: number; reason: string; set_at: string }>
   holds: Hold[]
+  position: unknown
   settlement_hold_days: number
   settlement_override: { settlement_hold_days: number; reason: string; set_at: string } | null
   owed: { owed_cents: number; fee_gap_owed_cents: number; fee_gap_total_cents: number } | null
@@ -184,7 +186,7 @@ export default async function PayoutHoldsPage({
     orgEvents = eventsRes.data ?? []
   }
   const eventTitles = new Map(orgEvents.map((e) => [e.id, e.title]))
-  const totalHeld = (profile?.holds ?? []).reduce((sum, h) => sum + Number(h.held_cents ?? 0), 0)
+  const position = profile ? parsePayoutPosition(profile.position) : null
   const openShortfallCents = shortfalls.filter((s) => s.status === "open").reduce((sum, s) => sum + s.shortfall_cents, 0)
 
   return (
@@ -302,7 +304,7 @@ export default async function PayoutHoldsPage({
 
           {orgId && profile ? (
             <div className="flex flex-col gap-5">
-              <div className="grid gap-3 sm:grid-cols-4">
+              <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
                 <div>
                   <p className="font-mono text-[10px] uppercase tracking-wider text-ink-3">Tier</p>
                   <p className="text-[14px] font-semibold text-ink">{profile.tier?.tier_name ?? "None"}</p>
@@ -320,8 +322,19 @@ export default async function PayoutHoldsPage({
                   <p className="font-mono text-[14px] font-semibold tabular-nums text-ink">{money(profile.tier?.lifetime_net_cents)}</p>
                 </div>
                 <div>
-                  <p className="font-mono text-[10px] uppercase tracking-wider text-ink-3">Held now</p>
-                  <p className="font-mono text-[14px] font-semibold tabular-nums text-ink">{money(totalHeld)}</p>
+                  <p className="font-mono text-[10px] uppercase tracking-wider text-ink-3">Payable now</p>
+                  <p className="font-mono text-[14px] font-semibold tabular-nums text-ink">{money(position?.availableCents)}</p>
+                  <p className="text-[11px] text-ink-3">{settlementRuleCopy(position?.settlementHoldDays ?? 4)}</p>
+                </div>
+                <div>
+                  <p className="font-mono text-[10px] uppercase tracking-wider text-ink-3">Waiting after show</p>
+                  <p className="font-mono text-[14px] font-semibold tabular-nums text-ink">{money(position?.settlementWaitCents)}</p>
+                  {position?.nextPayableAt ? <p className="text-[11px] text-ink-3">next {when(position.nextPayableAt)}</p> : null}
+                </div>
+                <div>
+                  <p className="font-mono text-[10px] uppercase tracking-wider text-ink-3">Held until event</p>
+                  <p className="font-mono text-[14px] font-semibold tabular-nums text-ink">{money(position?.heldUntilEventCents)}</p>
+                  <p className="text-[11px] text-ink-3">incl. cancelled events</p>
                 </div>
               </div>
 
@@ -334,7 +347,7 @@ export default async function PayoutHoldsPage({
                       <th className="pb-2 text-right font-medium">Net</th>
                       <th className="pb-2 text-right font-medium">Hold</th>
                       <th className="pb-2 text-right font-medium">Held</th>
-                      <th className="pb-2 text-right font-medium">Releases</th>
+                      <th className="pb-2 text-right font-medium">Payable from</th>
                     </tr>
                   </thead>
                   <tbody className="text-ink">
@@ -345,7 +358,7 @@ export default async function PayoutHoldsPage({
                         <td className="py-2 text-right font-mono tabular-nums">{money(h.event_net_cents)}</td>
                         <td className="py-2 text-right font-mono tabular-nums">{formatHoldBps(h.hold_bps)}</td>
                         <td className="py-2 text-right font-mono tabular-nums">{money(h.held_cents)}</td>
-                        <td className="py-2 text-right font-mono tabular-nums">{h.source === "cancelled" ? "Owner decides" : when(h.releases_at)}</td>
+                        <td className="py-2 text-right font-mono tabular-nums">{h.source === "cancelled" || h.source === "unknown_event" ? "Refund path" : when(h.releases_at)}</td>
                       </tr>
                     ))}
                     {!profile.holds.length ? (
@@ -479,9 +492,10 @@ export default async function PayoutHoldsPage({
                   <input type="hidden" name="org" value={orgId} />
                   <p className="text-[13px] font-semibold text-ink">Settlement wait</p>
                   <p className="text-[11px] text-ink-3">
-                    Ticket money waits {profile.settlement_hold_days} day{profile.settlement_hold_days === 1 ? "" : "s"} after payment
-                    before it can be paid out
+                    An event&apos;s ticket money becomes payable {profile.settlement_hold_days} day
+                    {profile.settlement_hold_days === 1 ? "" : "s"} after that event ends
                     {profile.settlement_override ? ` (owner override; default 4: ${profile.settlement_override.reason})` : " (default)"}.
+                    The wait counts from the end of the show, not from the sale.
                   </p>
                   <div className="grid gap-3 sm:grid-cols-[0.5fr_1fr]">
                     <label className={labelClass}>
@@ -569,6 +583,11 @@ export default async function PayoutHoldsPage({
             A promoter is in the highest active tier whose thresholds they meet. &ldquo;Shows completed&rdquo; counts events that
             have taken place with at least one paid order; lifetime net is their ticket money from those shows after refunds.
             The new-promoter tier always holds 100%.
+          </p>
+          <p className="mt-2 rounded-[var(--radius)] bg-warning-soft px-3 py-2 text-[12px] text-ink">
+            Since 23 Dec 2026 no ticket money is paid out before a show: each event&apos;s money becomes payable only once the
+            settlement wait after the show has passed. Tier and override percentages are kept and logged but don&apos;t change
+            payouts while that rule stands. To pay a promoter sooner, shorten their settlement wait.
           </p>
         </CardBody>
         <CardDivider />

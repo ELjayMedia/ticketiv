@@ -3,6 +3,14 @@
  * live in the database (app.event_payout_hold); this module only labels the
  * result and parses owner input. Client-safe: no server imports.
  *
+ * Payable money (20261223100000, owner decision 23 Dec 2026): an event's
+ * money is payable only once the settlement wait (4 days, or the owner's
+ * per-organiser override) has passed after the event ends, whatever the
+ * tier. app.org_payout_holds reports that per event with the sources
+ * before_show / settlement_wait / payable / cancelled / unknown_event.
+ *
+ * The tier and override percentages below (app.event_payout_hold) are still
+ * resolved, shown and logged, but no longer release money before the show.
  * Resolution order, first match wins (owner answers, 22 Dec 2026):
  *   cancelled / no-show        → 100%, until the owner resolves it
  *   event has taken place      → 0%
@@ -24,6 +32,9 @@ export type PayoutHoldSource =
   | "tier"
   | "default"
   | "unknown_event"
+  | "before_show"
+  | "settlement_wait"
+  | "payable"
 
 const SOURCE_LABELS: Record<PayoutHoldSource, string> = {
   cancelled: "Cancelled or no-show: fully held",
@@ -35,6 +46,9 @@ const SOURCE_LABELS: Record<PayoutHoldSource, string> = {
   tier: "Promoter tier",
   default: "Default: fully held until after the show",
   unknown_event: "Event not found: fully held",
+  before_show: "Show not over yet: fully held",
+  settlement_wait: "Show is over: in the settlement wait",
+  payable: "Payable",
 }
 
 export function payoutHoldSourceLabel(source: string | null | undefined): string {

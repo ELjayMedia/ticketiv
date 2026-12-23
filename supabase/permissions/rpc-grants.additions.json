@@ -743,6 +743,37 @@
       "arguments": "p_org_id uuid, p_settlement_hold_days integer, p_reason text, p_actor_id uuid",
       "securityDefiner": true,
       "searchPathPinned": true
+    },
+    {
+      "name": "event_payable_at",
+      "schema": "app",
+      "grantees": [
+        "postgres"
+      ],
+      "arguments": "p_event uuid",
+      "securityDefiner": true,
+      "searchPathPinned": true
+    },
+    {
+      "name": "org_payout_position",
+      "schema": "app",
+      "grantees": [
+        "postgres"
+      ],
+      "arguments": "p_org uuid",
+      "securityDefiner": true,
+      "searchPathPinned": true
+    },
+    {
+      "name": "admin_payout_settlement_overview",
+      "schema": "public",
+      "grantees": [
+        "postgres",
+        "service_role"
+      ],
+      "arguments": "p_org_ids uuid[]",
+      "securityDefiner": true,
+      "searchPathPinned": true
     }
   ]
 }

@@ -181,9 +181,10 @@ begin
   perform pg_temp.expect((v_s->>'payout_hold_cents')::int = 9500, format('first-time promoter must be held 100%%: %s', v_s));
   perform pg_temp.expect((v_s->>'available_cents')::int = 0, 'nothing payable before the first show');
   perform pg_temp.expect((v_s->>'available_before_holds_cents')::int = 9500, 'settled balance before holds');
-  perform pg_temp.expect((v_s->>'pending_settlement_cents')::int = 0, 'pending settlement keeps its meaning');
+  perform pg_temp.expect((v_s->>'pending_settlement_cents')::int = 0, 'nothing in the post-show wait yet');
+  -- 20261223100000: money is held until the settlement wait after the show.
   perform pg_temp.expect(jsonb_array_length(v_s->'payout_holds') = 1
-    and v_s->'payout_holds'->0->>'source' = 'first_time', 'hold breakdown names first_time');
+    and v_s->'payout_holds'->0->>'source' = 'before_show', format('hold breakdown says before the show: %s', v_s));
 
   insert into public.payout_accounts (org_id, provider, details_encrypted) values (v_org, 'paystack', 'harness-not-a-real-account');
   begin
@@ -208,12 +209,23 @@ begin
   exception when insufficient_privilege then null;
   end;
 
-  -- ── After the show: released; promoter now has a track record ──────────
+  -- ── After the show: 4-day wait, then payable; promoter has a track record ─
   update public.events set starts_at = now() - interval '2 days', ends_at = now() - interval '1 day' where id = v_e1;
   select * into v_hold from pg_temp.hold(v_e1) as (hold_bps integer, source text);
-  perform pg_temp.expect(v_hold.hold_bps = 0 and v_hold.source = 'event_ended', 'hold released after the show');
+  perform pg_temp.expect(v_hold.hold_bps = 0 and v_hold.source = 'event_ended', 'pre-show hold over after the show');
   v_s := pg_temp.summary(v_org);
-  perform pg_temp.expect((v_s->>'available_cents')::int = 9500, format('released after show: %s', v_s));
+  perform pg_temp.expect((v_s->>'available_cents')::int = 0 and (v_s->>'pending_settlement_cents')::int = 9500
+    and (v_s->>'payout_hold_cents')::int = 0, format('1 day after the show: in the settlement wait: %s', v_s));
+  begin
+    perform public.fn_request_payout_unchecked(v_org, 100);
+    raise exception 'payout inside the settlement wait accepted';
+  exception when raise_exception then
+    if sqlerrm <> 'funds_pending_settlement' then raise; end if;
+  end;
+  update public.events set starts_at = now() - interval '6 days', ends_at = now() - interval '5 days' where id = v_e1;
+  v_s := pg_temp.summary(v_org);
+  perform pg_temp.expect((v_s->>'available_cents')::int = 9500 and (v_s->>'pending_settlement_cents')::int = 0,
+    format('payable 4 days after the show: %s', v_s));
   perform pg_temp.expect((select completed_events from app.promoter_track_record(v_org)) = 1, 'one completed event');
   -- Owner answer 1: 1–2 shows stay in the 100% new tier (standard is retired).
   perform pg_temp.expect((select tier_key from app.promoter_payout_tier(v_org)) = 'new', 'one show → new tier');
@@ -227,9 +239,10 @@ begin
 
   -- Owner re-activates the standard tier at 40% (tiers stay editable).
   perform public.admin_upsert_promoter_tier('standard', 'Standard', 1, 4000, 1, 0, true, 'owner sets standard to 40%', v_owner);
+  -- 20261223100000: tier percentages no longer release money before the show.
   v_s := pg_temp.summary(v_org);
-  perform pg_temp.expect((v_s->>'payout_hold_cents')::int = 3800, format('40%% of 9500 = 3800 held: %s', v_s));
-  perform pg_temp.expect((v_s->>'available_cents')::int = 9500 + 9500 - 3800, 'available = net - held');
+  perform pg_temp.expect((v_s->>'payout_hold_cents')::int = 9500 and (v_s->>'available_cents')::int = 9500,
+    format('E2 money still waits for the show despite the 40%% tier: %s', v_s));
 
   -- The first-time tier can never drop below 100%.
   begin
@@ -255,16 +268,16 @@ begin
   select * into v_hold from pg_temp.hold(v_e2) as (hold_bps integer, source text);
   perform pg_temp.expect(v_hold.hold_bps = 1000 and v_hold.source = 'tier_override', 'tier override');
 
-  -- Payout of unheld money works; more than that is refused as held.
+  -- Payout of the settled E1 money works; E2 money is refused until after its show.
   v_s := pg_temp.summary(v_org);
-  perform pg_temp.expect((v_s->>'available_cents')::int = 9500 + 9500 - 950, format('10%% held: %s', v_s));
+  perform pg_temp.expect((v_s->>'available_cents')::int = 9500, format('only E1 payable: %s', v_s));
   begin
     perform public.fn_request_payout_unchecked(v_org, 9500 + 9500);
-    raise exception 'payout above unheld balance accepted';
+    raise exception 'payout of pre-show money accepted';
   exception when raise_exception then
     if sqlerrm <> 'funds_held_until_event' then raise; end if;
   end;
-  perform public.fn_request_payout_unchecked(v_org, 9500 + 9500 - 950);
+  perform public.fn_request_payout_unchecked(v_org, 9500);
 
   -- Every override and tier change is logged with old and new values.
   select count(*) into v_log_count from public.payout_hold_change_log where org_id = v_org or tier_id in (select id from public.promoter_tiers);

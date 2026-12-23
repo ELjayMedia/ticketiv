@@ -6,7 +6,8 @@ import { describe, expect, it } from "vitest"
 import { migrationFunction, migrationFunctionGrants, migrationTableGrants } from "./helpers/migration-contract"
 
 // TICK-540 contracts. Behaviour is proven end to end by the SQL harnesses
-// supabase/tests/tick539_540_fees_holds.sql and tick540_owner_answers.sql; these pin the shape that the
+// supabase/tests/tick539_540_fees_holds.sql and tick540_owner_answers.sql
+// (which also covers 20261223100000, settlement from the end of the show); these pin the shape that the
 // harness relies on so a later migration cannot quietly undo it.
 
 const read = (path: string) => readFileSync(join(process.cwd(), path), "utf8")
@@ -27,6 +28,10 @@ const tier = migrationFunction("public.admin_upsert_promoter_tier")
 const settlementOverride = migrationFunction("public.admin_set_settlement_wait_override")
 const bulk = migrationFunction("public.admin_prepare_event_bulk_refunds")
 const owed = migrationFunction("app.promoter_owed")
+const position = latest("app.org_payout_position")
+const holdsByEvent = latest("app.org_payout_holds")
+const payableAt = latest("app.event_payable_at")
+const payoutLatest = latest("public.fn_request_payout_unchecked")
 const answers = read("supabase/migrations/20261222120000_tick540_owner_answers.sql")
 
 const OWNER_RPCS = [
@@ -38,6 +43,7 @@ const OWNER_RPCS = [
   "public.admin_promoter_payout_profile",
   "public.admin_set_settlement_wait_override",
   "public.admin_prepare_event_bulk_refunds",
+  "public.admin_payout_settlement_overview",
 ]
 
 describe("TICK-540 payout holds (database)", () => {
@@ -86,7 +92,7 @@ describe("TICK-540 payout holds (database)", () => {
     expect(settlementOverride).toContain("app.is_owner_admin(p_actor_id)")
     expect(settlementOverride).toContain("'settlement_override'")
     expect(settlementOverride).toContain("insert into public.audit_log")
-    expect(summary).toContain("v_settlement_hold_days := app.org_settlement_hold_days(p_org_id)")
+    expect(position).toContain("v_days integer := app.org_settlement_hold_days(p_org)")
     expect(migrationFunction("app.org_settlement_hold_days")).toMatch(/4\s*\);/)
   })
 
@@ -115,11 +121,29 @@ describe("TICK-540 payout holds (database)", () => {
   })
 
   it("takes held money out of the payable balance and refuses payouts of it", () => {
-    expect(summary).toContain("from app.org_payout_holds(p_org_id) h")
-    expect(summary).toContain("least(v_settled_net::bigint, v_net::bigint - v_held)")
-    expect(summary).toContain("'payout_hold_cents', v_held")
+    expect(summary).toContain("v_position := app.org_payout_position(p_org_id)")
+    expect(summary).toContain("'available_cents', (v_position->>'available_cents')::bigint")
+    expect(summary).toContain("'payout_hold_cents', (v_position->>'held_until_event_cents')::bigint")
+    expect(position).toContain("greatest(v_captured - v_before - v_wait - v_orphan, 0)")
     expect(payout).toContain("'funds_held_until_event'")
     expect(payout).toContain("pg_advisory_xact_lock")
+  })
+
+  it("makes an event's money payable only once the settlement wait after the show has passed (23 Dec)", () => {
+    // The wait runs from the end of the show, per organiser (default 4 days).
+    expect(payableAt).toContain("app.event_end_at(e.id) + make_interval(days => app.org_settlement_hold_days(e.org_id))")
+    // Not before the show, whatever the tier: held 100% until payable.
+    expect(holdsByEvent).toContain("when c.ends_at > now() then 'before_show'")
+    expect(holdsByEvent).toContain("when c.payable_at > now() then 'settlement_wait'")
+    expect(holdsByEvent).toContain("case when s.source = 'payable' then 0::bigint else greatest(s.net_cents, 0) end")
+    expect(holdsByEvent).not.toContain("event_payout_hold")
+    // Cancelled events never become payable: the refund path keeps the money.
+    expect(holdsByEvent).toContain("when c.cancelled_at is not null then 'cancelled'")
+    // The payout request refuses with the reason that matches the rule.
+    expect(payoutLatest).toMatch(/v_available \+ v_pending_settlement then\s+raise exception 'funds_pending_settlement'/)
+    expect(payoutLatest).toContain("pg_advisory_xact_lock")
+    // The super-admin queue reads the same position.
+    expect(latest("public.admin_payout_settlement_overview")).toContain("app.org_payout_position(o.id)")
   })
 
   it("only lets the owner override, and logs old and new values", () => {
@@ -191,6 +215,9 @@ describe("TICK-540 payout holds (app)", () => {
     const finance = read("app/orgs/[orgId]/finance/page.tsx")
     expect(finance).toContain('label="Owed to Ticketiv"')
     expect(finance).toContain("s.fee_gap_owed_cents")
-    expect(read("app/super-admin/payouts/page.tsx")).toContain("settlementHoldDays: settlementDaysByOrg.get(orgId)")
+    const queue = read("app/super-admin/payouts/page.tsx")
+    expect(queue).toContain('rpc("admin_payout_settlement_overview"')
+    expect(queue).not.toContain("ledger_entries")
+    expect(read("app/super-admin/payout-holds/page.tsx")).toContain("parsePayoutPosition(profile.position)")
   })
 })

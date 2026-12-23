@@ -10,6 +10,7 @@ import { Chip } from "@/components/quiet/ui/chip"
 import { Icon, type IconName } from "@/components/quiet/ui/icon"
 import { EmptyState } from "@/components/quiet/ui/empty-state"
 import { FinanceDateFilter } from "./finance-date-filter"
+import { settlementRuleCopy } from "@/lib/payouts/payout-position"
 
 export const dynamic = "force-dynamic"
 export const metadata = { title: "Finance Summary" }
@@ -318,14 +319,14 @@ export default async function OrgFinancePage({
               <KpiTile
                 label="Pending settlement"
                 value={fmt(summary.pending_settlement_cents, summary.currency)}
-                detail={`${summary.settlement_hold_days}-day settlement wait`}
+                detail={`Shows that are over · ${settlementRuleCopy(summary.settlement_hold_days).toLowerCase()}`}
                 icon="trending"
                 tone={summary.pending_settlement_cents > 0 ? "warning" : "neutral"}
               />
               <KpiTile
                 label="Held until event"
                 value={fmt(summary.payout_hold_cents, summary.currency)}
-                detail="Released after each show takes place"
+                detail="Until each show is over (and for cancelled shows' refunds)"
                 icon="clock"
                 tone={summary.payout_hold_cents > 0 ? "warning" : "neutral"}
               />

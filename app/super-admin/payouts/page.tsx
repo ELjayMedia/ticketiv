@@ -5,7 +5,7 @@ import { Button } from "@/components/quiet/ui/button"
 import { Icon } from "@/components/quiet/ui/icon"
 import { getPostEventReconciliationOverview } from "@/lib/data/admin/reconciliation"
 import { buildPayoutReconciliationBlock, type PayoutReconciliationBlock } from "@/lib/reconciliation"
-import { buildSettlementSummary, type SettlementSummary } from "@/lib/settlement"
+import { parsePayoutPositionOverview, settlementRuleCopy, type PayoutPosition } from "@/lib/payouts/payout-position"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { requireAdminRole } from "@/lib/super-admin/auth"
 import { deltaPayPayoutsAvailable } from "@/lib/payouts/deltapay-payouts"
@@ -37,19 +37,6 @@ interface PayoutRow {
   provider_rail: string | null
   provider_status: string | null
   failure_reason: string | null
-}
-
-interface AdminLedgerRow {
-  org_id: string
-  type: string | null
-  amount_cents: number | null
-  occurred_at: string | null
-}
-
-interface AdminPayoutBalanceRow {
-  org_id: string
-  amount_cents: number | null
-  status: string | null
 }
 
 const STATUS_ORDER: PayoutStatus[] = ["requested", "processing", "failed", "paid", "cancelled"]
@@ -225,7 +212,7 @@ export default async function SuperAdminPayoutsPage({
     failure_reason: row.failure_reason ?? null,
   }))
   const orgIds = Array.from(new Set(rows.map((row) => row.org_id)))
-  const settlementByOrg = new Map<string, SettlementSummary>()
+  let settlementByOrg = new Map<string, PayoutPosition>()
   const payoutBlockByOrg = new Map<string, PayoutReconciliationBlock>()
 
   for (const orgId of orgIds) {
@@ -237,68 +224,20 @@ export default async function SuperAdminPayoutsPage({
   }
 
   if (orgIds.length > 0) {
-    const [ledgerRes, payoutBalanceRes, settlementOverrideRes] = await Promise.all([
-      admin
-        .from("ledger_entries")
-        .select("org_id, type, amount_cents, occurred_at")
-        .in("org_id", orgIds),
-      admin
-        .from("payouts")
-        .select("org_id, amount_cents, status")
-        .in("org_id", orgIds),
-      // TICK-540: the owner can shorten or lengthen the 4-day wait per organiser.
-      (admin as any)
-        .from("payout_settlement_overrides")
-        .select("org_id, settlement_hold_days")
-        .in("org_id", orgIds),
-    ])
-    if (settlementOverrideRes.error) console.error("[super-admin/payouts] payout_settlement_overrides:", settlementOverrideRes.error)
-    const settlementDaysByOrg = new Map<string, number>(
-      ((settlementOverrideRes.data ?? []) as Array<{ org_id: string; settlement_hold_days: number }>).map((row) => [
-        row.org_id,
-        row.settlement_hold_days,
-      ]),
-    )
-
-    if (ledgerRes.error) console.error("[super-admin/payouts] ledger_entries:", ledgerRes.error)
-    if (payoutBalanceRes.error) console.error("[super-admin/payouts] payouts:", payoutBalanceRes.error)
-
-    const ledgerByOrg = new Map<string, AdminLedgerRow[]>()
-    for (const row of (ledgerRes.data ?? []) as AdminLedgerRow[]) {
-      const list = ledgerByOrg.get(row.org_id) ?? []
-      list.push(row)
-      ledgerByOrg.set(row.org_id, list)
-    }
-
-    const payoutsByOrg = new Map<string, AdminPayoutBalanceRow[]>()
-    for (const row of (payoutBalanceRes.data ?? []) as AdminPayoutBalanceRow[]) {
-      const list = payoutsByOrg.get(row.org_id) ?? []
-      list.push(row)
-      payoutsByOrg.set(row.org_id, list)
-    }
-
-    for (const orgId of orgIds) {
-      settlementByOrg.set(orgId, buildSettlementSummary({
-        settlementHoldDays: settlementDaysByOrg.get(orgId),
-        ledgerEntries: (ledgerByOrg.get(orgId) ?? []).map((row) => ({
-          type: row.type,
-          amountCents: row.amount_cents ?? 0,
-          occurredAt: row.occurred_at,
-        })),
-        payouts: (payoutsByOrg.get(orgId) ?? []).map((row) => ({
-          status: row.status,
-          amountCents: row.amount_cents ?? 0,
-        })),
-      }))
-    }
+    // TICK-540: the same payable figures the organiser sees (app.org_payout_position):
+    // an event's money is payable only once the settlement wait after the show has passed.
+    const { data, error } = await (admin as any).rpc("admin_payout_settlement_overview", { p_org_ids: orgIds })
+    if (error) console.error("[super-admin/payouts] admin_payout_settlement_overview:", error)
+    settlementByOrg = parsePayoutPositionOverview(data)
   }
 
   const settlementTotals = Array.from(settlementByOrg.values()).reduce(
     (totals, summary) => ({
-      payable: totals.payable + summary.settledAvailableCents,
-      pending: totals.pending + summary.pendingSettlementCents,
+      payable: totals.payable + summary.availableCents,
+      pending: totals.pending + summary.settlementWaitCents,
+      held: totals.held + summary.heldUntilEventCents,
     }),
-    { payable: 0, pending: 0 },
+    { payable: 0, pending: 0, held: 0 },
   )
 
   const byStatus = new Map<PayoutStatus, PayoutRow[]>()
@@ -352,14 +291,16 @@ export default async function SuperAdminPayoutsPage({
       </Card>
 
       <Card>
-        <CardBody className="grid grid-cols-1 gap-3 p-4 md:grid-cols-[1fr_auto_auto] md:items-center">
+        <CardBody className="grid grid-cols-1 gap-3 p-4 md:grid-cols-[1fr_auto_auto_auto] md:items-center">
           <div>
             <p className="inline-flex items-center gap-2 text-[13px] font-semibold text-ink">
               <Icon name="wallet" size={15} className="text-accent" />
               Settlement guardrail
             </p>
             <p className="mt-1 text-[12px] leading-5 text-ink-3">
-              Requested payouts are checked against settled funds, with captured-but-pending revenue held out of approval.
+              Requested payouts are checked against settled funds. An event&apos;s money is payable only once the settlement
+              wait after the show has passed (4 days unless the owner set another wait for that organiser).
+              Money from shows not yet over, and from cancelled events, stays held.
             </p>
           </div>
           <div className="rounded-[var(--radius)] border border-line px-3 py-2">
@@ -369,6 +310,10 @@ export default async function SuperAdminPayoutsPage({
           <div className="rounded-[var(--radius)] border border-line px-3 py-2">
             <p className="text-label">Pending settlement</p>
             <p className="mt-1 font-mono text-[13px] font-semibold">{money(settlementTotals.pending, "SZL")}</p>
+          </div>
+          <div className="rounded-[var(--radius)] border border-line px-3 py-2">
+            <p className="text-label">Held until event</p>
+            <p className="mt-1 font-mono text-[13px] font-semibold">{money(settlementTotals.held, "SZL")}</p>
           </div>
         </CardBody>
       </Card>
@@ -440,8 +385,9 @@ export default async function SuperAdminPayoutsPage({
                     )}
                     {settlement && (
                       <span className="font-mono text-[11px] text-ink-3">
-                        payable {money(settlement.settledAvailableCents, row.currency)} · pending settlement{" "}
-                        {money(settlement.pendingSettlementCents, row.currency)} · {settlement.settlementHoldDays}-day buffer
+                        payable {money(settlement.availableCents, row.currency)} · pending settlement{" "}
+                        {money(settlement.settlementWaitCents, row.currency)} · held until event{" "}
+                        {money(settlement.heldUntilEventCents, row.currency)} · {settlementRuleCopy(settlement.settlementHoldDays).toLowerCase()}
                       </span>
                     )}
                     {blockedBy && (
