@@ -1,4 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server"
+import { licensedCapacityMessage } from "@/lib/events/licensed-capacity"
 import { createServerSupabaseClient } from "@/lib/supabase-server"
 import {
   isPerOrderLimitWithinBuyerLimit,
@@ -114,6 +115,8 @@ export async function POST(request: NextRequest) {
 
     if (ticketError) {
       console.error("[v0] Failed to create ticket type:", ticketError)
+      const capacityMessage = licensedCapacityMessage(ticketError)
+      if (capacityMessage) return NextResponse.json({ error: capacityMessage }, { status: 409 })
       return NextResponse.json({ error: ticketError.message }, { status: 500 })
     }
 
