@@ -38,7 +38,9 @@ begin
   if tg_table_name = 'events' then
     v_event_id := new.id;
     v_capacity := new.licensed_capacity;
-    if v_capacity is null then
+    -- No cap, or a zero or negative one that the check constraint rejects
+    -- with its own clearer error.
+    if v_capacity is null or v_capacity <= 0 then
       return new;
     end if;
     select coalesce(sum(tt.quota), 0) into v_total
