@@ -1,10 +1,15 @@
 "use client";
 
 import * as React from "react";
+import { useSearchParams } from "next/navigation";
 
+// Shown when checkout sends the buyer back with ?hold_expired=1. It reads the
+// query string in the browser so the event page itself can stay cached
+// (TICK-536: fast event page on weak data).
 export function HoldExpiredBanner() {
+  const searchParams = useSearchParams();
   const [dismissed, setDismissed] = React.useState(false);
-  if (dismissed) return null;
+  if (dismissed || searchParams.get("hold_expired") !== "1") return null;
   return (
     <div
       role="alert"
