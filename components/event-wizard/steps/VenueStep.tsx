@@ -12,6 +12,8 @@ export function VenueStep({ eventId, onSaving }: { eventId: string; onSaving: ()
   const [city, setCity] = useState("")
   const [address, setAddress] = useState("")
   const [capacity, setCapacity] = useState("")
+  // TICK-535: the venue's licensed capacity for this event; ticket quantities can't add up to more.
+  const [licensedCapacity, setLicensedCapacity] = useState("")
   const [venues, setVenues] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [searching, setSearching] = useState(false)
@@ -43,6 +45,7 @@ export function VenueStep({ eventId, onSaving }: { eventId: string; onSaving: ()
 
       setVenues(payload.venues ?? [])
       if (payload.currentVenue) selectVenue(payload.currentVenue, payload.venues ?? [])
+      setLicensedCapacity(payload.licensedCapacity == null ? "" : String(payload.licensedCapacity))
     } catch (err: any) {
       console.error("[v0] Error loading venue data:", err)
       setError(err?.message || "Failed to load venue data")
@@ -100,8 +103,8 @@ export function VenueStep({ eventId, onSaving }: { eventId: string; onSaving: ()
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(
           venueId
-            ? { venue_id: venueId }
-            : { name: venueName, city, address, capacity, tz: "Africa/Mbabane" },
+            ? { venue_id: venueId, licensed_capacity: licensedCapacity.trim() }
+            : { name: venueName, city, address, capacity, tz: "Africa/Mbabane", licensed_capacity: licensedCapacity.trim() },
         ),
       })
 
@@ -213,6 +216,20 @@ export function VenueStep({ eventId, onSaving }: { eventId: string; onSaving: ()
           <label className="text-sm font-medium">Capacity</label>
           <Input value={capacity} onChange={(e) => setCapacity(e.target.value)} type="number" min="0" placeholder="e.g. 5000" disabled={saving || Boolean(venueId)} />
         </div>
+      </div>
+
+      <div className="space-y-2">
+        <label className="text-sm font-medium" htmlFor="licensed-capacity">Licensed capacity for this event</label>
+        <Input
+          id="licensed-capacity"
+          value={licensedCapacity}
+          onChange={(e) => setLicensedCapacity(e.target.value)}
+          type="number"
+          min="1"
+          placeholder={capacity ? `e.g. ${capacity}` : "e.g. 200"}
+          disabled={saving}
+        />
+        <p className="text-xs text-ink-3">The most people the venue is licensed to hold. All ticket types together, free tickets included, can't sell more than this.</p>
       </div>
 
       <div className="space-y-2">
