@@ -54,6 +54,7 @@ export const ADMIN_NAV: AdminNavGroup[] = [
       { label: "Refunds", href: "/super-admin/refunds", icon: "receipt" },
       { label: "Payments", href: "/super-admin/payments", icon: "card" },
       { label: "Reconciliation", href: "/super-admin/reconciliation", icon: "clipboard" },
+      { label: "Payout holds", href: "/super-admin/payout-holds", icon: "shield", roles: OWNER },
     ],
   },
   {

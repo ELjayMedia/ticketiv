@@ -86,6 +86,12 @@ export interface OrgFinanceSummary {
   settledNetCents: number
   pendingSettlementCents: number
   settlementHoldDays: number
+  /** TICK-540: ticket money held until events have taken place. */
+  payoutHoldCents: number
+  /** TICK-540: owed to Ticketiv (refunds beyond the promoter's money); deducted from the next payout. */
+  owedToTicketivCents: number
+  /** The part of that owed for the Ticketiv fee on refunded tickets. */
+  feeGapOwedCents: number
 }
 
 export interface OrgPayoutsOverview {
@@ -183,6 +189,9 @@ export async function getOrgPayoutsOverview(orgId: string): Promise<OrgPayoutsOv
     capturedAvailableCents,
     settledNetCents: summary.settled_net_cents ?? summary.net_cents ?? 0,
     pendingSettlementCents: summary.pending_settlement_cents ?? Math.max(0, capturedAvailableCents - availableCents),
+    payoutHoldCents: summary.payout_hold_cents ?? 0,
+    owedToTicketivCents: summary.owed_to_ticketiv_cents ?? 0,
+    feeGapOwedCents: summary.fee_gap_owed_cents ?? 0,
     settlementHoldDays: summary.settlement_hold_days ?? 0,
   }
 

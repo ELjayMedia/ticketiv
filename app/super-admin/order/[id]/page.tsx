@@ -265,6 +265,15 @@ export default async function AdminOrderPage({
                           explain="Paystack and MoMo refunds go to the provider straight away. Other providers are marked for you to refund by hand."
                         />
                         <GuardedAction
+                          label="Release despite shortfall"
+                          hint="Owner only. Ticketiv fronts the uncovered part"
+                          tag="Money"
+                          action={approveRefundAction}
+                          hidden={{ refundId: refund.id, releaseShortfall: "1" }}
+                          lockedReason={canDo("approve_refund", role) ? undefined : "Only the owner approves refunds"}
+                          explain="Only for a refund the promoter's held funds don't cover (TICK-540). It is sent, and the shortfall stays open in Payout holds until it is recovered from the promoter or written off."
+                        />
+                        <GuardedAction
                           label="Decline"
                           hint="No money moves"
                           action={declineRefundAction}

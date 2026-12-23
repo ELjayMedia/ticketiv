@@ -66,7 +66,8 @@ export function OrderSupportActions({
     setBusy(true)
     setError("")
     try {
-      await initiateRefundAction(orgId, eventId, orderItemId, amountCents, reason)
+      const result = await initiateRefundAction(orgId, eventId, orderItemId, amountCents, reason)
+      if ("heldForReview" in result && result.heldForReview) setError(result.message)
       router.refresh()
     } catch (e: any) {
       setError(e?.message ?? "Failed to submit refund")
