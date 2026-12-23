@@ -115,7 +115,9 @@ export interface SupportLookupRecord {
   kind: "order"
   ref: string
   title: string
-  event_date: string | null
+  /** The date that matters for this record, labelled for the agent (here: the event date). */
+  date: string | null
+  date_label: string
   item_count: number
   amount_cents: number
   currency: string
