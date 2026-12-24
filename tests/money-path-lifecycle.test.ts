@@ -146,6 +146,8 @@ describe.skipIf(!configured)("money path lifecycle (database-asserted)", () => {
     fx = { orgId: org.id, eventId: event.id, wrongEventId: wrongEvent.id, ticketTypeId: tt.id, buyerId }
   })
 
+  // Teardown makes over 20 ordered requests to the remote UAT API. Give
+  // this hook its own budget without relaxing the payment or scanner tests.
   afterAll(async () => {
     if (!admin) return
 
@@ -184,7 +186,7 @@ describe.skipIf(!configured)("money path lifecycle (database-asserted)", () => {
       const { error } = await admin.auth.admin.deleteUser(buyerId)
       if (error) throw new Error(`delete synthetic buyer: ${error.message}`)
     }
-  })
+  }, 60_000)
 
   it("creates a pending order that holds inventory", async () => {
     if (!admin || !fx) throw new Error("money-path UAT setup did not initialize")

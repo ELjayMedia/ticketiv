@@ -29,6 +29,15 @@ test("discover page renders event cards", async ({ page }) => {
   await expect(page).toHaveTitle(/Discover|Ticketiv/i)
 })
 
+test("missing event links render the recovery page and keep tickets protected", async ({ page }) => {
+  const response = await page.goto("/events/uat-missing-event-" + crypto.randomUUID())
+  // Next can send 200 if the shell streamed before the event lookup finished.
+  expect([200, 404]).toContain(response?.status())
+  await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible()
+  await page.getByRole("link", { name: "View my tickets" }).click()
+  await expect(page).toHaveURL(/\/login\?from=%2Ftickets/i)
+})
+
 test("an event card leads to an event detail page", async ({ page }) => {
   test.setTimeout(100_000)
   test.skip(
