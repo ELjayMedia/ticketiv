@@ -241,9 +241,14 @@ test.describe("organizer draft creation and publish guard", () => {
     await expect(money).toHaveCount(1)
     await expect(workspace.getByRole("link", { name: "Payouts", exact: true })).toHaveCount(0)
     await money.click()
-    await expect(page).toHaveURL(`${config.baseUrl}/orgs/${orgId}/finance`)
+    // Wait for the actual data views as well as the URL. The router can
+    // commit the loading state before the server has returned the ledger.
+    const expectView = expect.configure({ timeout: 20_000 })
+    await expectView(page).toHaveURL(`${config.baseUrl}/orgs/${orgId}/finance`)
+    await expectView(page.getByRole("heading", { name: "Finance summary", exact: true })).toBeVisible()
     await page.getByRole("link", { name: "Payouts", exact: true }).click()
-    await expect(page).toHaveURL(`${config.baseUrl}/orgs/${orgId}/payouts`)
+    await expectView(page).toHaveURL(`${config.baseUrl}/orgs/${orgId}/payouts`)
+    await expectView(page.getByRole("heading", { name: "Payouts & ledger", exact: true })).toBeVisible()
     await expect(money).toHaveAttribute("aria-current", "page")
 
     // Complete only this run's draft. The existing UAT workflow supplies
@@ -309,7 +314,8 @@ test.describe("organizer draft creation and publish guard", () => {
     const manageSales = page.getByRole("link", { name: "Manage sales", exact: true })
     await expect(manageSales).toHaveCount(1)
     await manageSales.click()
-    await expect(page).toHaveURL(`${config.baseUrl}${draftPath}/orders`)
+    await expectView(page).toHaveURL(`${config.baseUrl}${draftPath}/orders`)
+    await expectView(page.getByRole("heading", { name: "Orders & attendees", exact: true })).toBeVisible()
     await page.setViewportSize(desktopViewport)
 
     // Fresh buyer browser state; the UAT Access gate remains handled by the fixture.

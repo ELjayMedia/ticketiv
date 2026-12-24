@@ -140,7 +140,15 @@ export default async function OrgFinancePage({
   if (dateFrom) rpcArgs.p_from = dateFrom
   if (dateTo) rpcArgs.p_to = dateTo
 
-  const { data: summaryRaw } = await (supabase.rpc as any)("fn_org_finance_summary", rpcArgs)
+  // Once access and the organization are verified, neither read depends on the other.
+  const [{ data: summaryRaw }, { data: events }] = await Promise.all([
+    (supabase.rpc as any)("fn_org_finance_summary", rpcArgs),
+    supabase
+      .from("events")
+      .select("id, title, status, starts_at")
+      .eq("org_id", orgId)
+      .order("starts_at", { ascending: false }),
+  ])
   const s = (summaryRaw ?? {}) as Record<string, number>
   const currency = org.default_currency ?? "SZL"
   const availableCents = s.available_cents ?? 0
@@ -173,20 +181,20 @@ export default async function OrgFinancePage({
       ? summary.net_cents / summary.gross_cents * 100
       : 0
 
-  // Per-event breakdown via event_live_stats
-  const { data: events } = await supabase
-    .from("events")
-    .select("id, title, status, starts_at")
-    .eq("org_id", orgId)
-    .order("starts_at", { ascending: false })
-
   let perEvent: EventMetric[] = []
+  let perTicketType: TicketTypeMetric[] = []
   if (events && events.length > 0) {
     const eventIds = events.map((e) => e.id)
-    const { data: stats } = await supabase
-      .from("event_live_stats")
-      .select("event_id, tickets_sold, gross_sales_cents, checked_in_count")
-      .in("event_id", eventIds)
+    const [{ data: stats }, { data: ticketTypes }] = await Promise.all([
+      supabase
+        .from("event_live_stats")
+        .select("event_id, tickets_sold, gross_sales_cents, checked_in_count")
+        .in("event_id", eventIds),
+      supabase
+        .from("ticket_types")
+        .select("id, name, price_cents, quota, event_id")
+        .in("event_id", eventIds),
+    ])
 
     const statsMap = new Map((stats ?? []).map((s) => [s.event_id, s]))
     perEvent = events.map((event) => {
@@ -201,17 +209,8 @@ export default async function OrgFinancePage({
         checked_in_count: stat?.checked_in_count ?? 0,
       }
     })
-  }
 
-  // TICK-232: Per-ticket-type revenue breakdown
-  let perTicketType: TicketTypeMetric[] = []
-  if (events && events.length > 0) {
-    const eventIds = events.map((e) => e.id)
-    const { data: ticketTypes } = await supabase
-      .from("ticket_types")
-      .select("id, name, price_cents, quota, event_id")
-      .in("event_id", eventIds)
-
+    // TICK-232: Per-ticket-type revenue breakdown
     if (ticketTypes && ticketTypes.length > 0) {
       const ttIds = ticketTypes.map((tt) => tt.id)
       const { data: itemRows } = await supabase
