@@ -250,6 +250,18 @@ describe("Supabase middleware session recovery", () => {
     expect(mocks.createServerClient).toHaveBeenCalled()
   })
 
+  it("lets n8n's signed nightly totals read reach its route handler, and nothing next to it", async () => {
+    const totals = "https://ticketiv.app/api/v1/integrations/n8n/daily-totals"
+    const response = await updateSession(new NextRequest(`${totals}?date=2026-12-23`))
+
+    expect(response.status).toBe(200)
+    expect(response.headers.get("location")).toBeNull()
+    expect(mocks.createServerClient).not.toHaveBeenCalled()
+
+    await updateSession(new NextRequest(`${totals}/extra`))
+    expect(mocks.createServerClient).toHaveBeenCalled()
+  })
+
   it("lets the payout API return its own JSON authentication error", async () => {
     const response = await updateSession(
       new NextRequest("https://ticketiv.app/api/payouts", { method: "POST" }),

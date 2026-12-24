@@ -62,7 +62,8 @@ function recoverSignedOutSession(request: NextRequest, path: string, error: unkn
  *   selected /api/scanner/* device endpoints,
  *   /api/payouts, /api/payments/paystack/webhook, /api/payments/momo/callback,
  *   /api/payments/deltapay/* (checkout return/callback, signed wallet callback),
- *   /api/integrations/payments/<provider>/webhook
+ *   /api/integrations/payments/<provider>/webhook,
+ *   /api/v1/integrations/n8n/daily-totals (signed by n8n)
  *
  * Onboarding gate:
  *   /onboarding — requires session, allowed without a handle
@@ -126,6 +127,8 @@ export async function updateSession(request: NextRequest) {
     path.startsWith("/api/payments/deltapay/") ||
     // Unified payment webhooks: each provider adapter verifies its own request.
     PAYMENT_WEBHOOK_PATH.test(path) ||
+    // n8n back office nightly totals: HMAC-signed by n8n, verified in the route.
+    path === "/api/v1/integrations/n8n/daily-totals" ||
     // Browser CSP violation reports arrive from signed-out visitors too.
     path === "/api/csp-report" ||
     path.includes(".")
