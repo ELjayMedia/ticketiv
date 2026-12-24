@@ -1,6 +1,7 @@
 -- The stale-checkout sweep must not close an order whose MoMo or DeltaPay
 -- payment is still being approved (those providers only write a payment
--- attempt until the money arrives). Isolated database only; rolls back.
+-- attempt until the money arrives), and it must work when pg_cron runs it
+-- with no JWT. Isolated database only; rolls back.
 \set ON_ERROR_STOP on
 begin;
 do $$
@@ -44,7 +45,12 @@ begin
   insert into public.payment_attempts (order_id, provider, attempt_no, status, ext_ref, created_at)
   values (v_stale_attempt, 'momo', 1, 'pending', 'momo-' || v_stale_attempt, now() - interval '2 days');
 
+  -- pg_cron calls the sweep as postgres with no JWT at all; so does this.
+  perform set_config('request.jwt.claims', '', true);
   perform public.fn_expire_stale_checkout_holds();
+  if coalesce(current_setting('request.jwt.claims', true), '') <> '' then
+    raise exception 'the sweep left service_role claims behind';
+  end if;
 
   select status::text into v_status from public.orders where id = v_in_flight;
   if v_status <> 'pending' then raise exception 'in-flight MoMo order was closed: %', v_status; end if;
@@ -54,6 +60,9 @@ begin
   if v_status <> 'failed' then raise exception 'order with a 2-day-old attempt should be closed, is %', v_status; end if;
   if exists (select 1 from public.order_items where order_id = v_in_flight and status <> 'pending') then
     raise exception 'in-flight order items were revoked';
+  end if;
+  if exists (select 1 from public.order_items where order_id = v_abandoned and status <> 'revoked') then
+    raise exception 'abandoned order items were not revoked';
   end if;
 
   -- The late approval now settles and issues the ticket.

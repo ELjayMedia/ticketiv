@@ -15,6 +15,16 @@
 -- inventory back; it only keeps the order payable so a late approval issues
 -- the ticket instead of stranding the money. After 24 hours the attempt is
 -- treated as abandoned and the order is closed as before.
+--
+-- Second bug, found while testing this: the sweep has never been able to
+-- close an order. pg_cron runs it as postgres with no JWT, and revoking an
+-- order's pending tickets fires guard_scanner_checkin_only, which only lets
+-- ticket changes through for the check-in and transfer paths or a
+-- service_role JWT. So the first stale order with a pending ticket raised
+-- 'Ticket mutations must use an authorized check-in or transfer path', the
+-- whole run rolled back, and every abandoned checkout stayed pending for
+-- good. The sweep now acts as the service role for its own updates, the way
+-- fn_complete_order_payment's callers do, and puts the caller's claims back.
 create or replace function public.fn_expire_stale_checkout_holds(
   p_grace interval default '00:15:00'::interval,
   p_limit integer default 500
@@ -28,7 +38,10 @@ declare
   v_orders integer := 0;
   v_items  integer := 0;
   v_holds  integer := 0;
+  v_claims text := current_setting('request.jwt.claims', true);
 begin
+  perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
+
   with candidates as (
     select o.id
     from public.orders o
@@ -72,6 +85,7 @@ begin
   )
   select count(*) into v_holds from pruned;
 
+  perform set_config('request.jwt.claims', coalesce(v_claims, ''), true);
   return query select v_orders, v_items, v_holds;
 end;
 $$;
