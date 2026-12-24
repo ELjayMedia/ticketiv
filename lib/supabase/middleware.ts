@@ -63,7 +63,9 @@ function recoverSignedOutSession(request: NextRequest, path: string, error: unkn
  *   /api/payouts, /api/payments/paystack/webhook, /api/payments/momo/callback,
  *   /api/payments/deltapay/* (checkout return/callback, signed wallet callback),
  *   /api/integrations/payments/<provider>/webhook,
- *   /api/v1/integrations/n8n/daily-totals (signed by n8n)
+ *   /api/v1/integrations/n8n/daily-totals (signed by n8n),
+ *   /api/v1/integrations/connect/support/lookup (signed by ELJAY Connect),
+ *   /api/v1/integrations/eljaytunes/artists/<id>/shows (public shows only)
  *
  * Onboarding gate:
  *   /onboarding — requires session, allowed without a handle
@@ -83,6 +85,9 @@ function recoverSignedOutSession(request: NextRequest, path: string, error: unkn
  */
 /** /api/integrations/payments/<provider>/webhook, one path segment for the provider. */
 const PAYMENT_WEBHOOK_PATH = /^\/api\/integrations\/payments\/[a-z0-9_-]+\/webhook$/
+
+/** /api/v1/integrations/eljaytunes/artists/<id>/shows, one path segment for the artist. */
+const ELJAYTUNES_SHOWS_PATH = /^\/api\/v1\/integrations\/eljaytunes\/artists\/[^/]+\/shows$/
 
 export async function updateSession(request: NextRequest) {
   let response = NextResponse.next({ request })
@@ -129,6 +134,10 @@ export async function updateSession(request: NextRequest) {
     PAYMENT_WEBHOOK_PATH.test(path) ||
     // n8n back office nightly totals: HMAC-signed by n8n, verified in the route.
     path === "/api/v1/integrations/n8n/daily-totals" ||
+    // Support panel lookup: HMAC-signed by ELJAY Connect, verified in the route.
+    path === "/api/v1/integrations/connect/support/lookup" ||
+    // EljayTunes reads an artist's published shows: anonymous read under RLS.
+    ELJAYTUNES_SHOWS_PATH.test(path) ||
     // Browser CSP violation reports arrive from signed-out visitors too.
     path === "/api/csp-report" ||
     path.includes(".")
