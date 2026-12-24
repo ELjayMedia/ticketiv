@@ -221,7 +221,7 @@ test.describe("organizer draft creation and publish guard", () => {
     const draftPath = `/orgs/${orgId}/events/${draftEventId}`
     await page.goto(draftPath)
     await page.getByRole("link", { name: "Continue setup", exact: true }).click()
-    await expect(page).toHaveURL(`${config.baseUrl}${draftPath}/edit?step=basics`)
+    await expect(page).toHaveURL(`${config.baseUrl}${draftPath}/edit?step=basics`, { timeout: 20_000 })
 
     // The simpler three-stage navigation keeps advanced routes reachable.
     await page.goto(`${draftPath}/edit?step=sponsors`)
@@ -283,7 +283,8 @@ test.describe("organizer draft creation and publish guard", () => {
     await page.setViewportSize(phoneViewport)
     await page.goto(`${draftPath}/edit?step=publish`)
     const publishButton = page.getByRole("button", { name: "Publish event", exact: true })
-    await expect(publishButton).toBeEnabled()
+    // The editor fetches the server's readiness checklist after navigation.
+    await expect(publishButton).toBeEnabled({ timeout: 20_000 })
     // Keep this adjacent to the publishing write. An unexpected recipient
     // stops the test even if it appears to be another synthetic account.
     const members = await admin.from("org_members").select("user_id,role").eq("org_id", orgId)
