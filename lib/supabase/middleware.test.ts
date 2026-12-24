@@ -250,6 +250,41 @@ describe("Supabase middleware session recovery", () => {
     expect(mocks.createServerClient).toHaveBeenCalled()
   })
 
+  it("lets n8n's signed nightly totals read reach its route handler, and nothing next to it", async () => {
+    const totals = "https://ticketiv.app/api/v1/integrations/n8n/daily-totals"
+    const response = await updateSession(new NextRequest(`${totals}?date=2026-12-23`))
+
+    expect(response.status).toBe(200)
+    expect(response.headers.get("location")).toBeNull()
+    expect(mocks.createServerClient).not.toHaveBeenCalled()
+
+    await updateSession(new NextRequest(`${totals}/extra`))
+    expect(mocks.createServerClient).toHaveBeenCalled()
+  })
+
+  it.each([
+    ["POST", "/api/v1/integrations/connect/support/lookup"],
+    ["GET", "/api/v1/integrations/eljaytunes/artists/7/shows"],
+  ])("lets sister apps reach their integration route, and nothing next to it: %s %s", async (method, url) => {
+    const response = await updateSession(new NextRequest(`https://ticketiv.app${url}`, { method }))
+
+    expect(response.status).toBe(200)
+    expect(response.headers.get("location")).toBeNull()
+    expect(mocks.createServerClient).not.toHaveBeenCalled()
+
+    await updateSession(new NextRequest(`https://ticketiv.app${url}/extra`, { method }))
+    expect(mocks.createServerClient).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    "/api/v1/integrations/connect/support",
+    "/api/v1/integrations/eljaytunes/artists/7",
+    "/api/v1/integrations/eljaytunes/artists/7/8/shows",
+  ])("keeps the paths around the sister app routes behind the session check: %s", async (url) => {
+    await updateSession(new NextRequest(`https://ticketiv.app${url}`))
+    expect(mocks.createServerClient).toHaveBeenCalled()
+  })
+
   it("lets the payout API return its own JSON authentication error", async () => {
     const response = await updateSession(
       new NextRequest("https://ticketiv.app/api/payouts", { method: "POST" }),
