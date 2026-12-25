@@ -1,88 +1,31 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useEffect, useState } from "react"
 
 import { Button } from "@/components/quiet/ui/button"
 import { Icon } from "@/components/quiet/ui/icon"
-import { chatwootSdkUrl, type ChatwootWidgetConfig } from "@/lib/support/chatwoot-widget-core"
-
-declare global {
-  interface Window {
-    chatwootSDK?: {
-      run: (options: { websiteToken: string; baseUrl: string }) => void
-    }
-    chatwootSettings?: Record<string, unknown>
-    $chatwoot?: {
-      toggle: (state?: "open" | "close") => void
-      setConversationCustomAttributes?: (attributes: Record<string, string>) => void
-    }
-  }
-}
-
-const SCRIPT_ID = "ticketiv-chatwoot-sdk"
+import { loadSupportChat, openSupportChat } from "@/lib/support/chat-client"
+import type { ChatwootWidgetConfig } from "@/lib/support/chatwoot-widget-core"
 
 export function SupportChat({ config }: { config: ChatwootWidgetConfig | null }) {
   const [ready, setReady] = useState(false)
   const [failed, setFailed] = useState(false)
-  const openWhenReady = useRef(false)
-
-  const openChat = useCallback(() => {
-    if (window.$chatwoot) {
-      window.$chatwoot.toggle("open")
-      return
-    }
-    openWhenReady.current = true
-  }, [])
 
   useEffect(() => {
     if (!config) return
-
-    const onReady = () => {
-      setReady(true)
-      setFailed(false)
-      window.$chatwoot?.setConversationCustomAttributes?.({ source: "ticketiv_support_page" })
-      if (openWhenReady.current) {
-        openWhenReady.current = false
-        window.$chatwoot?.toggle("open")
-      }
-    }
-    const onError = () => setFailed(true)
-
-    window.addEventListener("chatwoot:ready", onReady)
-    window.addEventListener("chatwoot:error", onError)
-    window.chatwootSettings = {
-      hideMessageBubble: true,
-      position: "right",
-      locale: "en",
-      useBrowserLanguage: false,
-      darkMode: "auto",
-      enableFileUpload: true,
-      enableEmojiPicker: true,
-      enableEndConversation: true,
-    }
-
-    const run = () => window.chatwootSDK?.run(config)
-    const existing = document.getElementById(SCRIPT_ID) as HTMLScriptElement | null
-    if (window.$chatwoot) onReady()
-    else if (window.chatwootSDK) run()
-    else if (existing) existing.addEventListener("load", run, { once: true })
-    else {
-      const script = document.createElement("script")
-      script.id = SCRIPT_ID
-      script.src = chatwootSdkUrl(config)
-      script.async = true
-      script.defer = true
-      script.addEventListener("load", run, { once: true })
-      script.addEventListener("error", onError, { once: true })
-      document.body.appendChild(script)
-    }
-
+    let active = true
+    loadSupportChat(config).then(
+      () => active && setReady(true),
+      () => active && setFailed(true),
+    )
     return () => {
-      window.removeEventListener("chatwoot:ready", onReady)
-      window.removeEventListener("chatwoot:error", onError)
-      existing?.removeEventListener("load", run)
+      active = false
     }
   }, [config])
+
+  const openChat = () => {
+    if (config) openSupportChat(config, "ticketiv_support_page").catch(() => setFailed(true))
+  }
 
   if (!config || failed) {
     return (

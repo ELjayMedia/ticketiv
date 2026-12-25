@@ -22,9 +22,13 @@ describe("Chatwoot support widget", () => {
     const page = readFileSync(resolve(process.cwd(), "app/(consumer)/support/page.tsx"), "utf8")
     const widget = readFileSync(resolve(process.cwd(), "components/quiet/screens/support/support-chat.tsx"), "utf8")
     expect(page).toContain("NEXT_PUBLIC_CHATWOOT_WEBSITE_TOKEN")
-    expect(page + widget).not.toContain("CHATWOOT_API_TOKEN")
-    expect(widget).toContain("hideMessageBubble: true")
-    expect(widget).toContain('window.$chatwoot.toggle("open")')
+    // The loader is shared by the support page, the chat bubble and the checkout links.
+    const client = readFileSync(resolve(process.cwd(), "lib/support/chat-client.ts"), "utf8")
+    const bubble = readFileSync(resolve(process.cwd(), "components/quiet/screens/support/support-chat-bubble.tsx"), "utf8")
+    expect(page + widget + client + bubble).not.toContain("CHATWOOT_API_TOKEN")
+    expect(widget).toContain("openSupportChat(config")
+    expect(client).toContain("hideMessageBubble: true")
+    expect(client).toContain('window.$chatwoot?.toggle("open")')
   })
 
   it("allows only the required Chatwoot origins in the report-only CSP", () => {
