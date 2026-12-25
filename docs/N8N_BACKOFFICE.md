@@ -41,7 +41,8 @@ own code.
 }
 ```
 
-Amounts are emalangeni. The day is the Eswatini calendar day (00:00 to 24:00, UTC+2).
+Amounts are emalangeni. Rand (all Paystack sales) counts one to one, because the
+lilangeni is pegged to it. The day is the Eswatini calendar day (00:00 to 24:00, UTC+2).
 
 | Field | Source |
 | --- | --- |
@@ -49,7 +50,7 @@ Amounts are emalangeni. The day is the Eswatini calendar day (00:00 to 24:00, UT
 | `fees` | `orders.processor_fee_cents` of those payments' orders (the rail's fee) |
 | `refunds` | `refunds` with status processed, processed that day, on the rail of the original payment |
 | `sms_sent` | `notifications` sent by SMS that day |
-| `other_currency_records` | payments or refunds not in SZL, left out of the sums |
+| `other_currency_records` | payments or refunds in neither SZL nor ZAR, left out of the sums |
 
 Rails: `momo`, `paystack`; DeltaPay and any other provider are reported as `other`.
 
