@@ -1,8 +1,6 @@
 import { NextResponse } from "next/server"
 
-import { checkMomoStatus } from "@/lib/payments/momo"
-import { evaluateMomoOutcome } from "@/lib/payments/momo-status"
-import { completeVerifiedPayment, failPaymentAttempt } from "@/lib/payments"
+import { settleMomoCollection } from "@/lib/payments/momo-settlement"
 import { createServerSupabaseClient } from "@/lib/supabase-server"
 
 export async function GET(request: Request) {
@@ -61,39 +59,8 @@ export async function GET(request: Request) {
       return NextResponse.json({ status: "FAILED" })
     }
 
-    const momoStatus = await checkMomoStatus(referenceId)
-    const outcome = evaluateMomoOutcome({
-      momoStatus,
-      attemptStatus: attempt.status,
-      orderStatus: order.status,
-    })
-
-    if (outcome === "settled") {
-      try {
-        await completeVerifiedPayment({
-          orderId: order.id,
-          provider: "momo",
-          extPaymentId: referenceId,
-          payload: { gateway: "momo", referenceId },
-        })
-      } catch (error) {
-        // A concurrent poll may have already completed the order.
-        const { data: latest } = await supabase
-          .from("orders")
-          .select("status")
-          .eq("id", order.id)
-          .maybeSingle()
-        if (latest?.status !== "paid") throw error
-      }
-      return NextResponse.json({ status: "SUCCESSFUL" })
-    }
-
-    if (outcome === "failed") {
-      await failPaymentAttempt(order.id, "momo", referenceId).catch((error) =>
-        console.error("[MoMo] failPaymentAttempt error", error),
-      )
-      return NextResponse.json({ status: "FAILED" })
-    }
+    const result = await settleMomoCollection({ orderId: order.id, referenceId, via: "poll" })
+    if (result !== "PENDING") return NextResponse.json({ status: result })
 
     return NextResponse.json({ status: "PENDING" })
   } catch (error: any) {

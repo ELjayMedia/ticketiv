@@ -75,7 +75,20 @@ export async function requestMomoPayment(params: MomoRequestParams): Promise<str
 
 export type MomoStatus = "PENDING" | "SUCCESSFUL" | "FAILED"
 
-export async function checkMomoStatus(referenceId: string): Promise<MomoStatus> {
+/**
+ * What MoMo reports for one request-to-pay. The amount and currency are what
+ * MTN actually collected, so settlement compares them with the order rather
+ * than trusting the status alone.
+ */
+export interface MomoCollection {
+  status: MomoStatus
+  amount: string | null
+  currency: string | null
+  externalId: string | null
+  financialTransactionId: string | null
+}
+
+export async function getMomoCollection(referenceId: string): Promise<MomoCollection> {
   const token = await getMomoToken()
   const res = await fetch(
     `${MOMO_BASE_URL}/collection/v1_0/requesttopay/${referenceId}`,
@@ -88,8 +101,19 @@ export async function checkMomoStatus(referenceId: string): Promise<MomoStatus> 
     },
   )
   if (!res.ok) throw new Error(`MoMo status check failed: ${res.status}`)
-  const data = await res.json()
-  return data.status as MomoStatus
+  const data = (await res.json()) as Record<string, unknown>
+  const text = (value: unknown) => (value == null || value === "" ? null : String(value))
+  return {
+    status: data.status as MomoStatus,
+    amount: text(data.amount),
+    currency: text(data.currency),
+    externalId: text(data.externalId),
+    financialTransactionId: text(data.financialTransactionId),
+  }
+}
+
+export async function checkMomoStatus(referenceId: string): Promise<MomoStatus> {
+  return (await getMomoCollection(referenceId)).status
 }
 
 // Normalise Eswatini phone numbers to 268XXXXXXXX

@@ -144,13 +144,18 @@ async function verifyAttempt(attempt: DeltaPayAttempt) {
       orderId: order.id,
       provider: "deltapay",
       extPaymentId: attempt.ext_ref,
+      providerAmountCents: deltaPayAmountToCents(verified.amount),
+      providerCurrency: "SZL",
       payload: verified as unknown as Record<string, any>,
     })
     return { status: verified.status, verified, completion }
   }
 
   if (["failed", "expired", "cancelled"].includes(verified.status) && attempt.status === "pending") {
-    await failPaymentAttempt(order.id, "deltapay", attempt.ext_ref, verified as unknown as Record<string, any>)
+    await failPaymentAttempt(order.id, "deltapay", attempt.ext_ref, {
+      ...(attempt.payload ?? {}),
+      verification: verified as unknown as Record<string, any>,
+    })
   }
 
   return { status: verified.status, verified, completion: null }

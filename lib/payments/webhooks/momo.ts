@@ -2,9 +2,7 @@ import "server-only"
 
 import { NextResponse } from "next/server"
 
-import { completeVerifiedPayment, failPaymentAttempt } from "@/lib/payments"
-import { checkMomoStatus } from "@/lib/payments/momo"
-import { evaluateMomoOutcome } from "@/lib/payments/momo-status"
+import { settleMomoCollection } from "@/lib/payments/momo-settlement"
 import { createAdminClient } from "@/lib/supabase/admin"
 import type { PaymentWebhookAdapter } from "@/lib/payments/webhooks/types"
 
@@ -55,44 +53,15 @@ export const momoWebhookAdapter: PaymentWebhookAdapter = {
 
       if (!order) return { done: true, response: NextResponse.json({ ok: true, ignored: true }) }
 
-      // Authoritative re-check: do not trust the callback's own status field.
-      const momoStatus = await checkMomoStatus(referenceId)
-      const outcome = evaluateMomoOutcome({
-        momoStatus,
-        attemptStatus: attempt.status,
-        orderStatus: order.status,
-      })
-
-      if (outcome === "already_settled") {
-        return { done: true, response: NextResponse.json({ ok: true, duplicate: true }) }
-      }
-
-      if (outcome === "settled") {
-        try {
-          await completeVerifiedPayment({
-            orderId: order.id,
-            provider: "momo",
-            extPaymentId: referenceId,
-            payload: { gateway: "momo", referenceId, via: "callback" },
-          })
-        } catch (error) {
-          const { data: latest } = await admin
-            .from("orders")
-            .select("status")
-            .eq("id", order.id)
-            .maybeSingle<{ status: string }>()
-          if (latest?.status !== "paid") throw error
-        }
+      // Authoritative re-check: do not trust the callback's own status field,
+      // and do not settle unless MoMo collected exactly this order's total.
+      const result = await settleMomoCollection({ orderId: order.id, referenceId, via: "callback" })
+      if (result === "SUCCESSFUL") {
         return { done: true, response: NextResponse.json({ ok: true, status: "SUCCESSFUL" }) }
       }
-
-      if (outcome === "failed") {
-        await failPaymentAttempt(order.id, "momo", referenceId).catch((error) =>
-          console.error("[MoMo] callback failPaymentAttempt error", error),
-        )
-        return { done: true, response: NextResponse.json({ ok: true, status: "FAILED" }) }
+      if (result === "FAILED" || result === "REVIEW") {
+        return { done: true, response: NextResponse.json({ ok: true, status: result }) }
       }
-
       return { done: false, response: NextResponse.json({ ok: true, status: "PENDING" }) }
     } catch (error: any) {
       // MoMo has always answered 400 here, and polling settles the order anyway.
