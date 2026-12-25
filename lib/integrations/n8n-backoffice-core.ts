@@ -101,9 +101,15 @@ export interface DailyTotals {
   currency: "SZL"
   rails: RailTotals[]
   sms_sent: number
-  /** Payments or refunds in another currency, left out of the sums so nothing is mixed up. */
+  /** Payments or refunds in neither SZL nor ZAR, left out of the sums so nothing is mixed up. */
   other_currency_records: number
 }
+
+/**
+ * Rand counts one to one as emalangeni: the lilangeni is pegged to the rand, and
+ * Paystack collects in ZAR only (Lethu, 25 Dec 2026).
+ */
+const COUNTED_CURRENCIES: ReadonlySet<string> = new Set(["SZL", "ZAR"])
 
 const toAmount = (cents: number) => Math.round(cents) / 100
 
@@ -125,7 +131,7 @@ export function sumDailyTotals(
   let otherCurrency = 0
 
   for (const payment of payments) {
-    if (payment.currency !== "SZL") {
+    if (!COUNTED_CURRENCIES.has(payment.currency)) {
       otherCurrency += 1
       continue
     }
@@ -135,7 +141,7 @@ export function sumDailyTotals(
     row.fees += Math.max(0, payment.processorFeeCents ?? 0)
   }
   for (const refund of refunds) {
-    if (refund.currency !== "SZL") {
+    if (!COUNTED_CURRENCIES.has(refund.currency)) {
       otherCurrency += 1
       continue
     }

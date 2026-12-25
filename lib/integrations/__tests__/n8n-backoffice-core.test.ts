@@ -62,7 +62,7 @@ describe("sumDailyTotals", () => {
         { provider: "momo", amountCents: 15_000, currency: "SZL", processorFeeCents: 300 },
         { provider: "momo", amountCents: 7_550, currency: "SZL", processorFeeCents: null },
         { provider: "paystack", amountCents: 20_000, currency: "SZL", processorFeeCents: 590 },
-        { provider: "paystack", amountCents: 9_900, currency: "ZAR", processorFeeCents: 100 },
+        { provider: "paystack", amountCents: 9_900, currency: "USD", processorFeeCents: 100 },
       ],
       [{ provider: "momo", amountCents: 5_000, currency: "SZL" }],
       42,
@@ -77,6 +77,24 @@ describe("sumDailyTotals", () => {
       sms_sent: 42,
       other_currency_records: 1,
     })
+  })
+
+  it("counts rand one to one as emalangeni, in sales, fees and refunds", () => {
+    const totals = sumDailyTotals(
+      "2026-11-02",
+      [
+        { provider: "paystack", amountCents: 7_000, currency: "ZAR", processorFeeCents: 203 },
+        { provider: "paystack", amountCents: 5_000, currency: "SZL", processorFeeCents: null },
+      ],
+      [
+        { provider: "paystack", amountCents: 2_000, currency: "ZAR" },
+        { provider: "paystack", amountCents: 1_000, currency: "USD" },
+      ],
+      0,
+    )
+    expect(totals.currency).toBe("SZL")
+    expect(totals.rails).toEqual([{ rail: "paystack", gross: 120, count: 2, fees: 2.03, refunds: 20 }])
+    expect(totals.other_currency_records).toBe(1)
   })
 
   it("reports a refund on a rail with no sales that day", () => {
