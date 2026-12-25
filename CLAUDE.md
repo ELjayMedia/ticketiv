@@ -77,6 +77,13 @@ createAdminClient()            // service-role, admin pages only
 Files live in `supabase/migrations/` with prefix `YYYYMMDDHHMMSS_slug.sql`.
 Apply via Supabase MCP `apply_migration` — never raw `psql` on VPS.
 
+Before pushing a migration or a `supabase/tests/*.sql` harness, run the same
+database check the CI release gate runs, on a throwaway local database:
+`supabase db start && pnpm check:sql` (needs Docker; `supabase stop` after).
+Most release-gate failures on pull requests are harnesses that were never run
+locally. Remember that pg_cron calls functions as `postgres` with no JWT, so a
+harness for a scheduled function should call it the same way.
+
 ## Project layout (key paths)
 
 ```

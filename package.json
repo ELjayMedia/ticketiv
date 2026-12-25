@@ -24,6 +24,7 @@
     "check:service-role": "node scripts/check-service-role-boundary.mjs",
     "check:crossorg": "node scripts/check-cross-org-authorization.mjs",
     "check:routes": "node scripts/check-internal-routes.mjs",
+    "check:sql": "bash scripts/ci/run-sql-harnesses.sh",
     "seed:uat": "node --experimental-strip-types scripts/seed-uat.mjs",
     "seed:uat:teardown": "node --experimental-strip-types scripts/seed-uat.mjs --teardown",
     "payouts:reencrypt": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types scripts/reencrypt-payout-accounts.mjs",
