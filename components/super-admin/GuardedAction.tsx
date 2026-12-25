@@ -1,11 +1,16 @@
 "use client"
 
-import { useActionState, useId, useState } from "react"
+import { useActionState, useId, useState, useSyncExternalStore } from "react"
 
 import { Button } from "@/components/quiet/ui/button"
 import { Input, Label, Textarea } from "@/components/quiet/ui/form"
 import { cn } from "@/lib/cn"
 import { IDLE_RESULT, MIN_REASON_LENGTH, type ConsoleActionResult } from "@/lib/super-admin/console"
+
+// The server-rendered trigger cannot respond to clicks until React hydrates.
+const subscribeToHydration = () => () => {}
+const isClientReady = () => true
+const isServerReady = () => false
 
 type ServerAction = (prev: ConsoleActionResult, formData: FormData) => Promise<ConsoleActionResult>
 
@@ -33,6 +38,7 @@ interface GuardedActionProps {
   /** When set, the action is shown but can't be used (role gate). */
   lockedReason?: string
   tag?: string
+  initiallyOpen?: boolean
 }
 
 /**
@@ -50,8 +56,10 @@ export function GuardedAction({
   requiresReason = true,
   lockedReason,
   tag,
+  initiallyOpen = false,
 }: GuardedActionProps) {
-  const [open, setOpen] = useState(false)
+  const ready = useSyncExternalStore(subscribeToHydration, isClientReady, isServerReady)
+  const [open, setOpen] = useState(() => initiallyOpen && !lockedReason)
   const [reason, setReason] = useState("")
   const [state, formAction, pending] = useActionState(async (prev: ConsoleActionResult, formData: FormData) => {
     const result = await action(prev, formData)
@@ -72,7 +80,7 @@ export function GuardedAction({
         onClick={() => !lockedReason && setOpen((value) => !value)}
         aria-expanded={open}
         aria-controls={`${id}-form`}
-        disabled={Boolean(lockedReason)}
+        disabled={!ready || Boolean(lockedReason)}
         className={cn(
           "flex min-h-[52px] w-full items-center justify-between gap-3 rounded-lg border px-3 py-2 text-left transition-colors",
           open ? "border-accent bg-accent-soft/40" : "border-line bg-surface hover:border-line-2 hover:bg-bg",

@@ -1,6 +1,5 @@
 "use client";
 
-import { Suspense } from "react";
 import Link from "next/link";
 import { Icon } from "@/components/quiet/ui/icon";
 import { Chip } from "@/components/quiet/ui/chip";
@@ -95,9 +94,6 @@ export function MobileDiscover({
         </Link>
         <span className="ml-1.5 rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-ink-3">BETA</span>
         <span className="flex-1" />
-        <SearchTrigger className="inline-flex h-9 w-9 items-center justify-center rounded-full hover:bg-line/60" aria-label="Search">
-          <Icon name="search" size={20} />
-        </SearchTrigger>
         <Link href="/notifications" className="relative inline-flex h-9 w-9 items-center justify-center rounded-full hover:bg-line/60" aria-label="Notifications">
           <Icon name="bell" size={20} />
         </Link>
@@ -109,9 +105,11 @@ export function MobileDiscover({
       </div>
 
       <div className="px-5 pb-4">
-        <Suspense>
-          <DiscoverFilterChips />
-        </Suspense>
+        <SearchTrigger className="mb-3 flex min-h-11 w-full items-center gap-2 rounded-[var(--radius-md)] border border-line-2 bg-surface px-3 text-left text-[14px] font-medium text-ink">
+          <Icon name="search" size={18} />
+          Search events, artists or venues
+        </SearchTrigger>
+        <DiscoverFilterChips />
       </div>
 
       {HERO ? (
@@ -141,9 +139,7 @@ export function MobileDiscover({
             </div>
           </Card>
         </section>
-      ) : (
-        <EmptySection title="No featured event yet" body="Featured events will appear here once published events are available." />
-      )}
+      ) : null}
 
       {/* Below the editor's pick so the top of the screen stays calm. */}
       <FollowingEventsRow variant="mobile" />
@@ -227,17 +223,6 @@ function EventListSection({
           )}
         />
       )}
-    </section>
-  );
-}
-
-function EmptySection({ title, body, compact = false }: { title: string; body: string; compact?: boolean }) {
-  return (
-    <section className={compact ? "px-5" : "px-5 pb-6"}>
-      <Card flat className="border-dashed p-5 text-center">
-        <p className="text-[14px] font-semibold text-ink">{title}</p>
-        <p className="mt-1 text-[13px] text-ink-3">{body}</p>
-      </Card>
     </section>
   );
 }

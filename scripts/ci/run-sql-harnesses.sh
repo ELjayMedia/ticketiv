@@ -18,7 +18,15 @@ for f in supabase/tests/*.sql; do
     echo "pass  $name"
   else
     echo "FAIL  $name"
-    tail -20 /tmp/harness-"$name".log
+    log=/tmp/harness-"$name".log
+    # The error line comes before psql's echo of the failing statement, which
+    # can be far longer than any tail, so print it first and on its own.
+    reason="$(grep -E '^(psql:[^ ]+ )?(ERROR|FATAL):' "$log" | head -3 || true)"
+    if [ -n "$reason" ]; then
+      echo "      reason: $reason"
+      [ -n "${GITHUB_ACTIONS:-}" ] && echo "::error file=supabase/tests/$name::$(echo "$reason" | head -1)"
+    fi
+    tail -20 "$log"
     status=1
   fi
 done

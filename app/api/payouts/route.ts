@@ -8,7 +8,10 @@ const ERROR_COPY: Record<string, string> = {
   invalid_amount: "Enter a payout amount greater than zero.",
   no_payout_account: "Add a payout account before requesting a payout.",
   payout_in_progress: "You already have a payout in progress. Wait for it to settle first.",
-  funds_pending_settlement: "Those funds are captured but not settled yet. Try again after the settlement window.",
+  funds_held_until_event:
+    "Part of that amount is ticket money for a show that hasn't happened yet. It becomes payable after the settlement wait once the show is over.",
+  funds_pending_settlement:
+    "Part of that amount is from a show that is over but still inside the settlement wait. Try again once the wait has passed.",
   insufficient_balance: "That amount is more than your settled payable balance.",
 }
 

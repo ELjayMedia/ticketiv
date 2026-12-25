@@ -59,7 +59,7 @@ export function NewEventForm({ orgId }: { orgId: string }) {
               <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-ink-3">Event setup · Draft</p>
               <h1 className="text-h1">Create event</h1>
               <p className="mx-auto max-w-sm text-[13px] leading-relaxed text-ink-3">
-                Start with a clear event name. Description, category and cover image come next in Basics.
+                Start with a clear event name. Description, category and cover image come next in Details.
               </p>
             </div>
           </div>
@@ -74,7 +74,7 @@ export function NewEventForm({ orgId }: { orgId: string }) {
 
                 <FormField
                   label="Event name"
-                  hint="You can refine the name later in Basics."
+                  hint="You can refine the name later in Details."
                   value={title}
                   onChange={(inputEvent) => {
                     setTitle(inputEvent.target.value)
@@ -106,7 +106,7 @@ export function NewEventForm({ orgId }: { orgId: string }) {
                     "Creating draft…"
                   ) : (
                     <>
-                      Continue to Basics <Icon name="arrowR" size={14} />
+                      Continue to Details <Icon name="arrowR" size={14} />
                     </>
                   )}
                 </Button>

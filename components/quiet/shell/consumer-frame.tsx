@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { DesktopNav } from "@/components/quiet/shell/desktop-nav";
 import { MobileTabBar } from "@/components/quiet/shell/mobile-shell";
+import { SupportChatBubble } from "@/components/quiet/screens/support/support-chat-bubble";
 import { AccountDesktopLayout } from "@/components/quiet/shell/account-nav";
 import type { UserContext } from "@/lib/data/identity/contexts";
 
@@ -77,6 +78,7 @@ export function ConsumerFrame({
       <div className="block md:hidden">
         <MobileTabBar />
       </div>
+      <SupportChatBubble />
     </div>
   );
 }

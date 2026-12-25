@@ -4,7 +4,9 @@ import { revalidatePath } from "next/cache"
 import { redirect } from "next/navigation"
 
 import { deliverTicketsForOrder } from "@/lib/notifications/ticket-delivery"
+import { isTicketTokenConfigured } from "@/lib/ticket-tokens"
 import { initiateRefund } from "@/lib/payments/refunds"
+import { describeRefundShortfall, isRefundFundingShortfallError } from "@/lib/payments/refund-funding"
 import { looksLikeSecret } from "@/lib/payments/provider-readiness-checklist"
 import { isCheckoutProvider } from "@/lib/payments/providers/catalog"
 import { recordViewAs } from "@/lib/data/admin/console-ops"
@@ -104,6 +106,8 @@ function describeDelivery(outcomes: Awaited<ReturnType<typeof deliverTicketsForO
   return { ok: false, text: "No delivery channel is set up (email provider not configured). The tickets are still in the buyer's account." }
 }
 
+const SECURE_LINKS_UNAVAILABLE = { ok: false, text: "No email was sent. Secure ticket links are not configured. Ask an administrator to check ticket link signing." }
+
 function revalidateOrder(orderId: string) {
   revalidatePath(`/super-admin/order/${orderId}`)
 }
@@ -120,7 +124,11 @@ export async function resendTicketsAction(_prev: ConsoleActionResult, formData: 
   const toEmail = rawTo ? normalizeEmail(rawTo) : null
   if (rawTo && !toEmail) return fail("That email address doesn't look right.")
 
-  const outcome = describeDelivery(await deliverTicketsForOrder(orderId, { force: true, toEmail }))
+  // An email recipient may not have the buyer's session. Do not fall back
+  // to a buyer-only ticket page from this support action.
+  const outcome = isTicketTokenConfigured()
+    ? describeDelivery(await deliverTicketsForOrder(orderId, { force: true, toEmail }))
+    : SECURE_LINKS_UNAVAILABLE
   await audit(g.admin, g.context.user.id, {
     action: "resend_tickets",
     table: "orders",
@@ -149,7 +157,9 @@ export async function changeBuyerEmailAction(_prev: ConsoleActionResult, formDat
   const { error } = await g.admin.from("orders").update({ buyer_email: email, email }).eq("id", orderId)
   if (error) return fail(`Couldn't change the email: ${error.message}`)
 
-  const outcome = describeDelivery(await deliverTicketsForOrder(orderId, { force: true }))
+  const outcome = isTicketTokenConfigured()
+    ? describeDelivery(await deliverTicketsForOrder(orderId, { force: true }))
+    : SECURE_LINKS_UNAVAILABLE
   await audit(g.admin, g.context.user.id, {
     action: "change_buyer_email",
     table: "orders",
@@ -172,6 +182,21 @@ export async function reissueTicketAction(_prev: ConsoleActionResult, formData: 
 
   const { data: item } = await g.admin.from("order_items").select("id, order_id, ticket_code").eq("id", orderItemId).maybeSingle()
   if (!item || item.order_id !== orderId) return fail("Ticket not found on this order.")
+
+  // Do not revoke a usable code when a signed replacement cannot be sent.
+  if (!isTicketTokenConfigured()) {
+    await audit(g.admin, g.context.user.id, {
+      action: "reissue_ticket",
+      table: "order_items",
+      recordId: orderItemId,
+      orgId: await orderOrg(g.admin, orderId),
+      summary: "Ticket reissue blocked; existing code unchanged",
+      reason: g.reason,
+      details: { order_id: orderId, order_item_id: orderItemId, result: SECURE_LINKS_UNAVAILABLE.text },
+    })
+    revalidateOrder(orderId)
+    return fail(`Ticket was not reissued. ${SECURE_LINKS_UNAVAILABLE.text}`)
+  }
 
   const db = g.admin as unknown as { rpc: (fn: string, args: Record<string, unknown>) => any }
   const { data: newCode, error } = await db.rpc("admin_reissue_ticket_code", { p_order_item_id: orderItemId })
@@ -590,14 +615,46 @@ export async function approveRefundAction(_prev: ConsoleActionResult, formData: 
   if (!refund) return fail("Refund not found.")
   if (refund.status !== "requested") return fail(`This refund is already ${refund.status}.`)
 
+  // TICK-540: when the promoter's held funds don't cover the refund, it is
+  // only sent if the owner explicitly releases it (the shortfall then has to
+  // be recovered from the promoter). Never automatic.
+  const releaseShortfall = field(formData, "releaseShortfall") === "1"
+
   let message: string
   try {
-    const result = await initiateRefund(refund.id)
+    const result = await initiateRefund(refund.id, { ownerReleaseBy: releaseShortfall ? g.context.user.id : null })
     message =
       result.mode === "automatic"
         ? `Approved. ${formatMoney(refund.amountCents, refund.currency)} was sent to ${result.provider} for refund; the status updates when the provider confirms.`
         : `Approved. ${result.provider} refunds are done by hand: refund ${formatMoney(refund.amountCents, refund.currency)} with the provider, then record its reference on the refund.`
+    if (result.funding?.feeGapCents) {
+      message += ` The ${formatMoney(result.funding.feeGapCents, refund.currency)} Ticketiv fee on it is recorded as owed by the promoter and comes out of their next payout.`
+    }
+    if (result.funding?.ownerReleased) {
+      message += ` ${formatMoney(result.funding.shortfallCents, refund.currency)} was not covered by the promoter's held funds; it is logged in Payout holds for recovery.`
+    }
   } catch (error) {
+    if (isRefundFundingShortfallError(error)) {
+      await audit(g.admin, g.context.user.id, {
+        action: "approve_refund",
+        table: "refunds",
+        recordId: refund.orderId ?? refund.id,
+        orgId: refund.orgId,
+        summary: "Refund held: promoter funds short",
+        reason: g.reason,
+        details: {
+          order_id: refund.orderId,
+          refund_id: refund.id,
+          covered_cents: error.check.coveredCents,
+          shortfall_cents: error.check.shortfallCents,
+        },
+      })
+      if (refund.orderId) revalidateOrder(refund.orderId)
+      revalidatePath("/super-admin/payout-holds")
+      return fail(
+        `${describeRefundShortfall(error.check)} Use "Release despite shortfall" only if Ticketiv should send it anyway.`,
+      )
+    }
     const text = error instanceof Error ? error.message : "unknown error"
     await audit(g.admin, g.context.user.id, {
       action: "approve_refund",

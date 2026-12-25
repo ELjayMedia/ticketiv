@@ -4,6 +4,7 @@ import { signOutSuperAdminAction } from "@/app/super-admin/actions"
 import { Button } from "@/components/quiet/ui/button"
 import { Icon } from "@/components/quiet/ui/icon"
 import { AdminNav } from "@/components/super-admin/AdminNav"
+import { AdminSearchShortcut } from "@/components/super-admin/AdminSearchShortcut"
 import { navForRole } from "@/components/super-admin/admin-nav"
 import { ADMIN_ROLE_LABELS, type AdminRoleTier } from "@/lib/super-admin/console"
 import { BrandMark } from "@/components/brand/brand-mark"
@@ -94,25 +95,27 @@ export function SuperAdminShell({
               </span>
             </Link>
 
-            <form
-              action="/super-admin/search"
-              method="get"
-              role="search"
-              className="order-last flex min-w-0 basis-full items-center gap-2 rounded-full border border-line-2 bg-surface px-3 text-sm text-ink-3 focus-within:border-accent focus-within:ring-[3px] focus-within:ring-accent-soft sm:order-none sm:max-w-md sm:flex-1 sm:basis-auto"
-            >
-              <Icon name="search" className="h-4 w-4 shrink-0" />
-              <label htmlFor="shell-search" className="sr-only">
-                Search people, orders and PAY- references
-              </label>
-              <input
-                id="shell-search"
-                name="q"
-                type="search"
-                autoComplete="off"
-                placeholder="Search people, orders or a PAY- reference"
-                className="h-10 w-full min-w-0 bg-transparent text-ink outline-none placeholder:text-ink-3"
-              />
-            </form>
+            <AdminSearchShortcut>
+              <form
+                action="/super-admin/search"
+                method="get"
+                role="search"
+                className="order-last flex min-w-0 basis-full items-center gap-2 rounded-full border border-line-2 bg-surface px-3 text-sm text-ink-3 focus-within:border-accent focus-within:ring-[3px] focus-within:ring-accent-soft sm:order-none sm:max-w-md sm:flex-1 sm:basis-auto"
+              >
+                <Icon name="search" className="h-4 w-4 shrink-0" />
+                <label htmlFor="shell-search" className="sr-only">
+                  Search people, orders and PAY- references
+                </label>
+                <input
+                  id="shell-search"
+                  name="q"
+                  type="search"
+                  autoComplete="off"
+                  placeholder="Search people, orders or a PAY- reference"
+                  className="h-10 w-full min-w-0 bg-transparent text-ink outline-none placeholder:text-ink-3"
+                />
+              </form>
+            </AdminSearchShortcut>
 
             <div className="ml-auto flex items-center gap-2">
               {paymentsTestMode ? (

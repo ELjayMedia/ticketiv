@@ -22,3 +22,41 @@ export function evaluateMomoOutcome(input: {
   if (input.momoStatus === "FAILED") return "failed"
   return "pending"
 }
+
+export type MomoVerificationDecision = "proceed" | "amount_mismatch" | "currency_mismatch" | "order_mismatch"
+
+/**
+ * MoMo amounts are whole Lilangeni sent as strings ("150" or "150.00"). Returns
+ * null for anything that is not a clean non-negative number.
+ */
+export function momoAmountToCents(amount: string | null | undefined): number | null {
+  const raw = String(amount ?? "").trim()
+  if (!/^\d+(\.\d{1,2})?$/.test(raw)) return null
+  return Math.round(Number(raw) * 100)
+}
+
+/**
+ * Check that a SUCCESSFUL MoMo collection paid for this order, in full, in
+ * SZL, before anything is settled. MoMo's status alone only says that some
+ * money moved; it does not say how much, or for which order.
+ */
+export function evaluateMomoCollection(input: {
+  amount: string | null | undefined
+  currency: string | null | undefined
+  externalId: string | null | undefined
+  orderId: string
+  expectedAmountCents: number
+  attemptAmountCents?: number | null
+}): MomoVerificationDecision {
+  const externalId = String(input.externalId ?? "").trim()
+  if (externalId && externalId !== input.orderId) return "order_mismatch"
+
+  const currency = String(input.currency ?? "").trim().toUpperCase()
+  if (currency !== "SZL") return "currency_mismatch"
+
+  const collected = momoAmountToCents(input.amount)
+  if (collected == null || collected !== input.expectedAmountCents) return "amount_mismatch"
+  if (input.attemptAmountCents != null && collected !== input.attemptAmountCents) return "amount_mismatch"
+
+  return "proceed"
+}

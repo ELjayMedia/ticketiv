@@ -1,3 +1,4 @@
+import { cache, Suspense } from "react";
 import { notFound } from "next/navigation";
 import { PublicSessionDesktopNav } from "@/components/quiet/shell/public-session-desktop-nav";
 import { LiveEventShell } from "@/components/quiet/screens/event-detail/live-event-shell";
@@ -12,8 +13,21 @@ import type { EventLineupRow, EventFriendRow } from "@/lib/mappers/event-detail"
 import { createPublicSupabaseClient } from "@/lib/supabase-public";
 import { eventTimeZone, formatEventDate, formatPriceLabel } from "@/lib/format";
 import { asCurrency } from "@/lib/currency";
+import { formatBuyerSchedule } from "@/lib/events/buyer-schedule";
 
+// TICK-536: most buyers arrive from a WhatsApp or Facebook link on a cheap
+// phone. The page is cached and refreshed at most once a minute, so a buyer
+// gets it without waiting on the database. Nothing here may read cookies,
+// headers or the query string on the server, or the cache is lost.
 export const revalidate = 60;
+
+// generateMetadata and the page read the same event once per render.
+const loadEvent = cache(getPublicEventBySlug);
+
+// Build no event pages ahead of time; each is cached on its first visit.
+export async function generateStaticParams() {
+  return [];
+}
 
 export async function generateMetadata({
   params,
@@ -21,7 +35,7 @@ export async function generateMetadata({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const event = await getPublicEventBySlug(id);
+  const event = await loadEvent(id);
   if (!event) return { title: "Event" };
   return {
     title: event.title,
@@ -37,6 +51,8 @@ async function fetchEventExtras(eventId: string, organizerId: string | null) {
       lineup: [] as EventLineupRow[],
       friends: [] as EventFriendRow[],
       refundPolicy: null as unknown,
+      eventZone: null,
+      occurrences: [],
       soldCount: null as number | null,
       attendeeCount: null as number | null,
       recentSoldCount: null as number | null,
@@ -45,7 +61,7 @@ async function fetchEventExtras(eventId: string, organizerId: string | null) {
     };
   }
 
-  const [ttRes, lineupRes, eventRes, liveStatsRes, orgEventsRes] = await Promise.all([
+  const [ttRes, lineupRes, eventRes, liveStatsRes, orgEventsRes, scheduleRes] = await Promise.all([
     supabase
       .from("ticket_types")
       .select("id, name, price_cents, quota")
@@ -56,7 +72,7 @@ async function fetchEventExtras(eventId: string, organizerId: string | null) {
       .select("event_artists(role, artist:artist_id(id, name, slug, image_url))")
       .eq("id", eventId)
       .maybeSingle(),
-    supabase.from("events").select("refund_policy").eq("id", eventId).maybeSingle(),
+    supabase.from("events").select("refund_policy,tz").eq("id", eventId).maybeSingle(),
     // Attendee-safe live stats (availability + check-ins only). Ticket sales and
     // revenue live in event_live_stats, which only organizers can read.
     (supabase.rpc as any)("fn_event_public_live_stats", { p_event_id: eventId }).maybeSingle(),
@@ -67,11 +83,13 @@ async function fetchEventExtras(eventId: string, organizerId: string | null) {
           .eq("org_id", organizerId)
           .eq("status", "published")
       : Promise.resolve({ count: null as number | null, error: null }),
+    supabase.from("event_dates").select("starts_at,ends_at").eq("event_id", eventId),
   ]);
 
   if (ttRes.error) console.error("[event-detail] ticket_types:", ttRes.error);
   if (lineupRes.error) console.error("[event-detail] lineup:", lineupRes.error);
-  if (eventRes.error) console.error("[event-detail] refund_policy:", eventRes.error);
+  if (eventRes.error) console.error("[event-detail] event metadata:", eventRes.error);
+  if (scheduleRes.error) console.error("[event-detail] event dates:", scheduleRes.error);
 
   type LineupEventRow = {
     event_artists: Array<{
@@ -97,6 +115,8 @@ async function fetchEventExtras(eventId: string, organizerId: string | null) {
     // payload. A client/user-scoped enhancement can hydrate this later.
     friends: [] as EventFriendRow[],
     refundPolicy: eventRes.data?.refund_policy ?? null,
+    eventZone: eventRes.data?.tz ?? null,
+    occurrences: scheduleRes.data ?? [],
     organizerEventsHosted: orgEventsRes && "error" in orgEventsRes && orgEventsRes.error
       ? null
       : orgEventsRes?.count ?? null,
@@ -110,34 +130,67 @@ async function fetchEventExtras(eventId: string, organizerId: string | null) {
   };
 }
 
+// Link the venue name to its public page. venues RLS only returns a venue
+// the public may see (verified, or hosting a public event), so a hidden
+// venue simply stays unlinked.
+async function fetchVenueSlug(venueId: string | null): Promise<string | null> {
+  if (!venueId) return null;
+  const supabase = createPublicSupabaseClient();
+  if (!supabase) return null;
+  const { data } = await supabase.from("venues").select("slug").eq("id", venueId).maybeSingle();
+  return (data as { slug?: string | null } | null)?.slug ?? null;
+}
+
+type SponsorRow = { name: string; logo_url: string | null; website_url: string | null; featured: boolean };
+
+async function fetchSponsors(eventId: string) {
+  const supabase = createPublicSupabaseClient();
+  const res = supabase ? await supabase.rpc("fn_public_event_sponsors", { p_event_id: eventId }) : null;
+  if (res?.error) console.error("[event] sponsors read failed", res.error.message);
+  return ((res?.data ?? []) as SponsorRow[]).map((s) => ({
+    name: s.name,
+    logoUrl: s.logo_url,
+    websiteUrl: s.website_url,
+    featured: Boolean(s.featured),
+  }));
+}
+
 export default async function EventDetailPage({
   params,
-  searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ hold_expired?: string }>;
 }) {
   const { id } = await params;
-  const { hold_expired } = await searchParams;
-  const row = await getPublicEventBySlug(id);
+  const row = await loadEvent(id);
   if (!row) notFound();
 
+  // TICK-536: everything below depends only on the event, so read it in
+  // one round of parallel requests instead of one after another.
+  const [extras, guide, organizerRating, venueSlug, sponsorRows] = await Promise.all([
+    fetchEventExtras(row.id, row.organizer_id ?? null),
+    getPublicEventGuide(row.id),
+    getOrganizerRating(row.organizer_id),
+    fetchVenueSlug(row.venue_id ?? null),
+    fetchSponsors(row.id),
+  ]);
   const {
     ticketTypes,
     lineup,
     friends,
     refundPolicy,
+    eventZone,
+    occurrences,
     soldCount,
     attendeeCount,
     recentSoldCount,
     organizerEventsHosted,
     liveStats,
-  } = await fetchEventExtras(row.id, row.organizer_id ?? null);
+  } = extras;
   // Organiser's attendee guide: doors, ages, parking, payment lead the facts.
-  const planFacts = guidePlanFacts(await getPublicEventGuide(row.id), eventTimeZone(row.venue_tz));
+  const planFacts = guidePlanFacts(guide, eventTimeZone(row.venue_tz));
 
   const trust = {
-    organizerRating: await getOrganizerRating(row.organizer_id),
+    organizerRating,
     soldCount,
     attendeeCount,
     recentSoldCount,
@@ -146,34 +199,21 @@ export default async function EventDetailPage({
     organizerEventsHosted,
   };
 
-  const mobile = mapEventDetail(row, { lineup, friends, refundPolicy, ticketTypes, ...trust });
+  const schedule = formatBuyerSchedule(occurrences, eventZone, row.venue_tz);
+  const mobile = { ...mapEventDetail(row, { lineup, friends, refundPolicy, ticketTypes, ...trust }), schedule };
   const desktop = mapDesktopEventDetail(row, ticketTypes, {
     lineup,
     friends,
     refundPolicy,
     ...trust,
   });
-  // Link the venue name to its public page. venues RLS only returns a venue
-  // the public may see (verified, or hosting a public event), so a hidden
-  // venue simply stays unlinked.
-  const publicClient = row.venue_id ? createPublicSupabaseClient() : null;
-  if (row.venue_id && publicClient) {
-    const { data: venueRow } = await publicClient.from("venues").select("slug").eq("id", row.venue_id).maybeSingle();
-    const slug = (venueRow as { slug?: string | null } | null)?.slug ?? null;
-    mobile.venue = { ...mobile.venue, slug };
-    desktop.venue = { ...desktop.venue, slug };
+  // Link the venue name to its public page (hidden venues stay unlinked).
+  if (row.venue_id) {
+    mobile.venue = { ...mobile.venue, slug: venueSlug };
+    desktop.venue = { ...desktop.venue, slug: venueSlug };
   }
   // Sponsors the organiser added (public events only; featured first).
-  const sponsorClient = createPublicSupabaseClient();
-  const sponsorRes = sponsorClient ? await sponsorClient.rpc("fn_public_event_sponsors", { p_event_id: row.id }) : null;
-  if (sponsorRes?.error) console.error("[event] sponsors read failed", sponsorRes.error.message);
-  type SponsorRow = { name: string; logo_url: string | null; website_url: string | null; featured: boolean };
-  const sponsors = ((sponsorRes?.data ?? []) as SponsorRow[]).map((s) => ({
-    name: s.name,
-    logoUrl: s.logo_url,
-    websiteUrl: s.website_url,
-    featured: Boolean(s.featured),
-  }));
+  const sponsors = sponsorRows;
   mobile.sponsors = sponsors;
   desktop.sponsors = sponsors;
   if (planFacts.length) {
@@ -202,7 +242,9 @@ export default async function EventDetailPage({
       <div className="sticky top-0 z-40 hidden md:block">
         <PublicSessionDesktopNav />
       </div>
-      {hold_expired === "1" && <HoldExpiredBanner />}
+      <Suspense fallback={null}>
+        <HoldExpiredBanner />
+      </Suspense>
       <RecordRecentlyViewed {...recentSnapshot} />
       <EventViewTracker
         eventId={row.id}
@@ -211,7 +253,7 @@ export default async function EventDetailPage({
         fromPriceMinor={row.min_price_cents ?? null}
         ticketTypeCount={ticketTypes.length}
       />
-      <LiveEventShell eventId={row.id} mobile={mobile} desktop={desktop} initialStats={liveStats} />
+      <LiveEventShell eventId={row.id} mobile={mobile} desktop={{ ...desktop, schedule }} initialStats={liveStats} />
     </>
   );
 }

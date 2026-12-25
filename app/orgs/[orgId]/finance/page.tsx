@@ -10,6 +10,7 @@ import { Chip } from "@/components/quiet/ui/chip"
 import { Icon, type IconName } from "@/components/quiet/ui/icon"
 import { EmptyState } from "@/components/quiet/ui/empty-state"
 import { FinanceDateFilter } from "./finance-date-filter"
+import { settlementRuleCopy } from "@/lib/payouts/payout-position"
 
 export const dynamic = "force-dynamic"
 export const metadata = { title: "Finance Summary" }
@@ -75,6 +76,12 @@ interface FinanceSummary {
   captured_available_cents: number
   settled_net_cents: number
   pending_settlement_cents: number
+  /** TICK-540: ticket money held until events have taken place. */
+  payout_hold_cents: number
+  /** TICK-540: what the promoter owes Ticketiv (refunds beyond their money); comes out of the next payout. */
+  owed_to_ticketiv_cents: number
+  /** The part of that owed for the Ticketiv fee on refunded tickets. */
+  fee_gap_owed_cents: number
   settlement_hold_days: number
 }
 
@@ -133,7 +140,15 @@ export default async function OrgFinancePage({
   if (dateFrom) rpcArgs.p_from = dateFrom
   if (dateTo) rpcArgs.p_to = dateTo
 
-  const { data: summaryRaw } = await (supabase.rpc as any)("fn_org_finance_summary", rpcArgs)
+  // Once access and the organization are verified, neither read depends on the other.
+  const [{ data: summaryRaw }, { data: events }] = await Promise.all([
+    (supabase.rpc as any)("fn_org_finance_summary", rpcArgs),
+    supabase
+      .from("events")
+      .select("id, title, status, starts_at")
+      .eq("org_id", orgId)
+      .order("starts_at", { ascending: false }),
+  ])
   const s = (summaryRaw ?? {}) as Record<string, number>
   const currency = org.default_currency ?? "SZL"
   const availableCents = s.available_cents ?? 0
@@ -150,6 +165,9 @@ export default async function OrgFinancePage({
     captured_available_cents: capturedAvailableCents,
     settled_net_cents: s.settled_net_cents ?? s.net_cents ?? 0,
     pending_settlement_cents: s.pending_settlement_cents ?? Math.max(0, capturedAvailableCents - availableCents),
+    payout_hold_cents: s.payout_hold_cents ?? 0,
+    owed_to_ticketiv_cents: s.owed_to_ticketiv_cents ?? 0,
+    fee_gap_owed_cents: s.fee_gap_owed_cents ?? 0,
     settlement_hold_days: s.settlement_hold_days ?? 0,
   }
 
@@ -163,20 +181,20 @@ export default async function OrgFinancePage({
       ? summary.net_cents / summary.gross_cents * 100
       : 0
 
-  // Per-event breakdown via event_live_stats
-  const { data: events } = await supabase
-    .from("events")
-    .select("id, title, status, starts_at")
-    .eq("org_id", orgId)
-    .order("starts_at", { ascending: false })
-
   let perEvent: EventMetric[] = []
+  let perTicketType: TicketTypeMetric[] = []
   if (events && events.length > 0) {
     const eventIds = events.map((e) => e.id)
-    const { data: stats } = await supabase
-      .from("event_live_stats")
-      .select("event_id, tickets_sold, gross_sales_cents, checked_in_count")
-      .in("event_id", eventIds)
+    const [{ data: stats }, { data: ticketTypes }] = await Promise.all([
+      supabase
+        .from("event_live_stats")
+        .select("event_id, tickets_sold, gross_sales_cents, checked_in_count")
+        .in("event_id", eventIds),
+      supabase
+        .from("ticket_types")
+        .select("id, name, price_cents, quota, event_id")
+        .in("event_id", eventIds),
+    ])
 
     const statsMap = new Map((stats ?? []).map((s) => [s.event_id, s]))
     perEvent = events.map((event) => {
@@ -191,17 +209,8 @@ export default async function OrgFinancePage({
         checked_in_count: stat?.checked_in_count ?? 0,
       }
     })
-  }
 
-  // TICK-232: Per-ticket-type revenue breakdown
-  let perTicketType: TicketTypeMetric[] = []
-  if (events && events.length > 0) {
-    const eventIds = events.map((e) => e.id)
-    const { data: ticketTypes } = await supabase
-      .from("ticket_types")
-      .select("id, name, price_cents, quota, event_id")
-      .in("event_id", eventIds)
-
+    // TICK-232: Per-ticket-type revenue breakdown
     if (ticketTypes && ticketTypes.length > 0) {
       const ttIds = ticketTypes.map((tt) => tt.id)
       const { data: itemRows } = await supabase
@@ -298,7 +307,7 @@ export default async function OrgFinancePage({
             </div>
 
             {/* TICK-234: Refund rate % and net margin % KPI tiles */}
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
               <KpiTile
                 label="Payable balance"
                 value={fmt(summary.available_cents, summary.currency)}
@@ -309,9 +318,27 @@ export default async function OrgFinancePage({
               <KpiTile
                 label="Pending settlement"
                 value={fmt(summary.pending_settlement_cents, summary.currency)}
-                detail={`${summary.settlement_hold_days}-day provider buffer`}
+                detail={`Shows that are over · ${settlementRuleCopy(summary.settlement_hold_days).toLowerCase()}`}
                 icon="trending"
                 tone={summary.pending_settlement_cents > 0 ? "warning" : "neutral"}
+              />
+              <KpiTile
+                label="Held until event"
+                value={fmt(summary.payout_hold_cents, summary.currency)}
+                detail="Until each show is over (and for cancelled shows' refunds)"
+                icon="clock"
+                tone={summary.payout_hold_cents > 0 ? "warning" : "neutral"}
+              />
+              <KpiTile
+                label="Owed to Ticketiv"
+                value={fmt(summary.owed_to_ticketiv_cents, summary.currency)}
+                detail={
+                  summary.fee_gap_owed_cents > 0
+                    ? `Incl. ${fmt(summary.fee_gap_owed_cents, summary.currency)} Ticketiv fee on refunded tickets · taken from your next payout`
+                    : "Taken from your next payout"
+                }
+                icon="receipt"
+                tone={summary.owed_to_ticketiv_cents > 0 ? "warning" : "neutral"}
               />
               <KpiTile
                 label="Pending payout"

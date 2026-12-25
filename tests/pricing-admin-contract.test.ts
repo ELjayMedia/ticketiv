@@ -38,6 +38,29 @@ describe("platform fee (super admin)", () => {
     expect(trigger).toMatch(/least\(\s*tt\.price_cents/)
   })
 
+  it("TICK-539: snapshots and applies the minimum fee per ticket", () => {
+    expect(writer).toContain("p_min_per_ticket_cents")
+    expect(writer).toContain("'min_per_ticket_cents'")
+    expect(writer).toMatch(/role_tier::text = 'super_admin'/)
+    expect(trigger).toContain("'platform_min_per_ticket_cents'")
+    // fee = least(price, greatest(percent + fixed, minimum)); old snapshots default to 0.
+    expect(trigger).toMatch(/least\(\s*tt\.price_cents,\s*greatest\(/)
+    expect(trigger).toContain("coalesce((v_snap->>'platform_min_per_ticket_cents')::integer, 0)")
+    expect(action).toContain("min_per_ticket")
+    expect(action).toContain("p_min_per_ticket_cents")
+    expect(form).toContain('name="min_per_ticket"')
+  })
+
+  it("TICK-539: seeds the owner's E2.50 minimum and drops the writer that ignores it", () => {
+    const chain = readFileSync(
+      join(process.cwd(), "supabase/migrations/20261222100000_tick539_540_min_fee_payout_holds.sql"),
+      "utf8",
+    )
+    expect(chain).toContain("drop function if exists public.admin_set_platform_fee(integer, integer, uuid)")
+    expect(chain).toMatch(/v_previous\.min_per_ticket_cents = 250/)
+    expect(chain).toMatch(/coalesce\(v_previous\.fixed_per_ticket_cents, 0\), 250,/)
+  })
+
   it("never reprices settled orders", () => {
     expect(trigger).toContain("old.status is distinct from 'pending'::public.order_status")
   })

@@ -12,8 +12,10 @@ import {
 } from "@/app/super-admin/console-actions"
 import { Crumbs, Dot, Facts, NotesList, Panel, Pill, when, type Tone } from "@/components/super-admin/console-ui"
 import { GuardedAction, NoteForm } from "@/components/super-admin/GuardedAction"
+import { TICKET_RECOVERY_ANCHOR, caseReturnHref, readCaseRecoveryContext } from "@/components/super-admin/case-recovery-navigation"
 import { getOrder360, humanFailureReason } from "@/lib/data/admin/console"
 import { getAdminContext, requireSuperAdmin } from "@/lib/super-admin/auth"
+import { ticketResendBlocker } from "@/lib/super-admin/ticket-resend"
 import { canDo, formatMoney } from "@/lib/super-admin/console"
 
 export const metadata = { title: "Order · Admin" }
@@ -22,12 +24,23 @@ const STATUS_TONE: Record<string, Tone> = { paid: "success", pending: "warning",
 const ITEM_TONE: Record<string, Tone> = { issued: "success", checked_in: "accent", transferred: "muted", revoked: "danger", refunded: "muted", pending: "warning" }
 const LOCKED = "Your role can't do this"
 
-export default async function AdminOrderPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function AdminOrderPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>
+  searchParams: Promise<{ caseId?: string | string[]; caseStatus?: string | string[] }>
+}) {
   await requireSuperAdmin()
-  const { id } = await params
+  const [{ id }, query] = await Promise.all([params, searchParams])
   const [order, context] = await Promise.all([getOrder360(id), getAdminContext()])
   if (!order) notFound()
   const role = context?.role ?? null
+  const fromCase = role === "super_admin" || role === "support_admin"
+    ? readCaseRecoveryContext(query.caseId, query.caseStatus)
+    : null
+  const resendBlocker = ticketResendBlocker(order.status, order.items)
+  const openResend = Boolean(fromCase && !resendBlocker && canDo("resend_tickets", role))
   const lock = (action: Parameters<typeof canDo>[0]) => (canDo(action, role) ? undefined : LOCKED)
   const reissuable = order.items.filter((item) => item.status === "issued" && !item.checkedInAt && item.code)
   const hidden = { orderId: order.id }
@@ -126,6 +139,11 @@ export default async function AdminOrderPage({ params }: { params: Promise<{ id:
                     {typeof ref.diagnostic?.providerMessage === "string" ? (
                       <span className="block text-ink-3">Provider said: {String(ref.diagnostic.providerMessage)}</span>
                     ) : null}
+                    {typeof ref.diagnostic?.amountMinor === "number" && typeof ref.diagnostic?.currency === "string" ? (
+                      <span className="block text-ink-3">
+                        Amount sent: {String(ref.diagnostic.amountMinor)} minor units ({ref.diagnostic.currency})
+                      </span>
+                    ) : null}
                     {typeof ref.diagnostic?.httpStatus === "number" ? (
                       <span className="block text-ink-3">HTTP {String(ref.diagnostic.httpStatus)}</span>
                     ) : null}
@@ -144,66 +162,82 @@ export default async function AdminOrderPage({ params }: { params: Promise<{ id:
         </div>
 
         <aside className="flex min-w-0 flex-col gap-5">
-          <Panel title="Fix it" aside="Each asks why and is logged">
-            <div className="flex flex-col gap-2">
-              <GuardedAction
-                label="Resend tickets"
-                hint="Email the tickets again"
-                action={resendTicketsAction}
-                hidden={hidden}
-                lockedReason={lock("resend_tickets")}
-                explain="Sends the tickets again on every channel the buyer has. The ticket codes stay the same."
-                fields={[
-                  {
-                    name: "toEmail",
-                    label: "Send to a different address (optional)",
-                    type: "email",
-                    placeholder: order.buyerEmail ?? "buyer@example.com",
-                    hint: "Leave empty to use the address on the order.",
-                  },
-                ]}
-              />
-              <GuardedAction
-                label="Change buyer email"
-                hint="Fix a typo from checkout"
-                action={changeBuyerEmailAction}
-                hidden={hidden}
-                lockedReason={lock("change_buyer_email")}
-                explain="Updates the order and resends the tickets to the new address. The old address stays in the audit log."
-                fields={[{ name: "email", label: "New email", type: "email", required: true, defaultValue: order.buyerEmail ?? "" }]}
-              />
-              {reissuable.length ? (
+          <div id={TICKET_RECOVERY_ANCHOR} className="scroll-mt-24">
+            <Panel title="Fix it" aside="Each asks why and is logged">
+              <div className="flex flex-col gap-2">
+                {fromCase ? (
+                  <Link href={caseReturnHref(fromCase)} className="w-fit text-[13px] font-semibold text-accent hover:underline">
+                    Back to case #{fromCase.caseId}
+                  </Link>
+                ) : null}
+                {resendBlocker ? (
+                  <div className="rounded-xl border border-line px-3 py-2.5">
+                    <p className="text-sm font-semibold text-ink">Resend tickets unavailable</p>
+                    <p className="text-xs text-ink-3">{resendBlocker}</p>
+                  </div>
+                ) : (
+                  <GuardedAction
+                    key={openResend ? `case-${fromCase?.caseId}` : "resend"}
+                    label="Resend tickets"
+                    initiallyOpen={openResend}
+                    hint="Email the tickets again"
+                    action={resendTicketsAction}
+                    hidden={hidden}
+                    lockedReason={lock("resend_tickets")}
+                    explain="Sends the tickets again on every channel the buyer has. The ticket codes stay the same."
+                    fields={[
+                      {
+                        name: "toEmail",
+                        label: "Send to a different address (optional)",
+                        type: "email",
+                        placeholder: order.buyerEmail ?? "buyer@example.com",
+                        hint: "Leave empty to use the address on the order.",
+                      },
+                    ]}
+                  />
+                )}
                 <GuardedAction
-                  label="Reissue a ticket"
-                  hint="New code, the old one stops scanning"
-                  action={reissueTicketAction}
+                  label="Change buyer email"
+                  hint="Fix a typo from checkout"
+                  action={changeBuyerEmailAction}
                   hidden={hidden}
-                  lockedReason={lock("reissue_ticket")}
-                  explain="Use this when a ticket was shared or leaked. Scanners refuse the old code once they sync."
-                  fields={[
-                    {
-                      name: "orderItemId",
-                      label: "Ticket",
-                      type: "select",
-                      defaultValue: reissuable[0].id,
-                      options: reissuable.map((item) => ({ value: item.id, label: `${item.typeName} · ${item.code}` })),
-                    },
-                  ]}
+                  lockedReason={lock("change_buyer_email")}
+                  explain="Updates the order and resends the tickets to the new address. The old address stays in the audit log."
+                  fields={[{ name: "email", label: "New email", type: "email", required: true, defaultValue: order.buyerEmail ?? "" }]}
                 />
-              ) : null}
-              {order.status === "paid" ? (
-                <GuardedAction
-                  label="Request a refund"
-                  hint="Full refund of what's left"
-                  tag="Approved later"
-                  action={requestRefundAction}
-                  hidden={hidden}
-                  lockedReason={lock("request_refund")}
-                  explain="Creates a refund request for the remaining amount. It is approved and sent through the usual refund flow, so no money moves yet."
-                />
-              ) : null}
-            </div>
-          </Panel>
+                {reissuable.length ? (
+                  <GuardedAction
+                    label="Reissue a ticket"
+                    hint="New code, the old one stops scanning"
+                    action={reissueTicketAction}
+                    hidden={hidden}
+                    lockedReason={lock("reissue_ticket")}
+                    explain="Use this when a ticket was shared or leaked. Scanners refuse the old code once they sync."
+                    fields={[
+                      {
+                        name: "orderItemId",
+                        label: "Ticket",
+                        type: "select",
+                        defaultValue: reissuable[0].id,
+                        options: reissuable.map((item) => ({ value: item.id, label: `${item.typeName} · ${item.code}` })),
+                      },
+                    ]}
+                  />
+                ) : null}
+                {order.status === "paid" ? (
+                  <GuardedAction
+                    label="Request a refund"
+                    hint="Full refund of what's left"
+                    tag="Approved later"
+                    action={requestRefundAction}
+                    hidden={hidden}
+                    lockedReason={lock("request_refund")}
+                    explain="Creates a refund request for the remaining amount. It is approved and sent through the usual refund flow, so no money moves yet."
+                  />
+                ) : null}
+              </div>
+            </Panel>
+          </div>
 
           {order.refunds.length ? (
             <Panel title="Refunds" className="scroll-mt-24">
@@ -229,6 +263,15 @@ export default async function AdminOrderPage({ params }: { params: Promise<{ id:
                           hidden={{ refundId: refund.id }}
                           lockedReason={canDo("approve_refund", role) ? undefined : "Only the owner approves refunds"}
                           explain="Paystack and MoMo refunds go to the provider straight away. Other providers are marked for you to refund by hand."
+                        />
+                        <GuardedAction
+                          label="Release despite shortfall"
+                          hint="Owner only. Ticketiv fronts the uncovered part"
+                          tag="Money"
+                          action={approveRefundAction}
+                          hidden={{ refundId: refund.id, releaseShortfall: "1" }}
+                          lockedReason={canDo("approve_refund", role) ? undefined : "Only the owner approves refunds"}
+                          explain="Only for a refund the promoter's held funds don't cover (TICK-540). It is sent, and the shortfall stays open in Payout holds until it is recovered from the promoter or written off."
                         />
                         <GuardedAction
                           label="Decline"

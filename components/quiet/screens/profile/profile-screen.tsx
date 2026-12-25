@@ -203,10 +203,6 @@ export function ProfileScreen({ user, appVersion, tapBand, orgContexts, adminCon
         </div>
       </section>
 
-      <SettingsList title="Account" rows={accountRows} />
-
-      <TapBandSection profile={tapBand} />
-
       <section className="px-5 pb-4">
         <div className="text-label mb-2">Friends</div>
         <Card className="overflow-hidden p-0">
@@ -228,6 +224,10 @@ export function ProfileScreen({ user, appVersion, tapBand, orgContexts, adminCon
           <ShareRow handle={user.handle} name={user.name} description="Share an invite link" />
         </Card>
       </section>
+
+      <SettingsList title="Account" rows={accountRows} />
+
+      <TapBandSection profile={tapBand} />
 
       <SettingsList title="Activity" rows={activityRows} />
 

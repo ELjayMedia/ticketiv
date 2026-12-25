@@ -12,6 +12,7 @@ import {
   reportPaymentChannelUnavailable,
 } from "@/lib/payments/errors"
 import { drainPaymentOutbox } from "@/lib/payments/outbox"
+import { assertPaystackCheckoutAmount } from "@/lib/payments/paystack-checkout-amount"
 import { getPaystackSettings, resolvePaystackKeyMode } from "@/lib/payments/paystack-config"
 import { assertProviderProductionReady } from "@/lib/payments/provider-readiness"
 import { createAdminClient } from "@/lib/supabase/admin"
@@ -66,6 +67,13 @@ export interface CompleteVerifiedPaymentInput {
   provider: PaymentProvider
   extPaymentId: string
   payload?: Record<string, any>
+  /**
+   * What the provider says it collected. When given, the completion RPC checks
+   * it against the order total inside the same locked transaction, so a total
+   * that changed after verification can never settle on a smaller payment.
+   */
+  providerAmountCents?: number
+  providerCurrency?: string
 }
 
 function assertProvider(provider: string): asserts provider is PaymentProvider {
@@ -116,6 +124,7 @@ function getBuyerEmail(order: LiveOrder) {
 }
 
 async function initializePaystackTransaction(order: LiveOrder, reference: string, returnUrl?: string | null) {
+  assertPaystackCheckoutAmount(order.total_cents, order.currency)
   const settings = await getPaystackSettings()
   if (!settings.secretKey) {
     const error = createPaymentChannelUnavailableError("missing_configuration", {
@@ -153,6 +162,7 @@ async function initializePaystackTransaction(order: LiveOrder, reference: string
       provider: "paystack",
       orderId: order.id,
       currency: order.currency,
+      amountMinor: order.total_cents,
       providerMessage: "Provider request failed",
     })
     reportPaymentChannelUnavailable(error)
@@ -168,6 +178,7 @@ async function initializePaystackTransaction(order: LiveOrder, reference: string
       provider: "paystack",
       orderId: order.id,
       currency: order.currency,
+      amountMinor: order.total_cents,
       httpStatus: response.status,
       providerCode: payload.code ?? null,
       providerType: payload.type ?? null,
@@ -349,8 +360,8 @@ export async function completeVerifiedPayment(input: CompleteVerifiedPaymentInpu
       p_order_id: order.id,
       p_provider: input.provider,
       p_ext_payment_id: input.extPaymentId,
-      p_amount_cents: order.total_cents,
-      p_currency: order.currency,
+      p_amount_cents: input.providerAmountCents ?? order.total_cents,
+      p_currency: input.providerCurrency ?? order.currency,
       p_payload: input.payload ?? {},
     })
     .maybeSingle<{
@@ -383,7 +394,9 @@ export async function failPaymentAttempt(orderId: string, provider: PaymentProvi
 
   const { data: order } = await supabase.from("orders").select("id, buyer_id").eq("id", orderId).maybeSingle()
 
-  let query = supabase.from("payment_attempts").update({ status: "failed", payload: payload ?? {} }).eq("order_id", orderId).eq("provider", provider).eq("status", "pending")
+  // Keep what the attempt already recorded (MoMo's msisdn and amount, DeltaPay's
+  // merchant reference) unless the caller hands over a replacement payload.
+  let query = supabase.from("payment_attempts").update(payload ? { status: "failed", payload } : { status: "failed" }).eq("order_id", orderId).eq("provider", provider).eq("status", "pending")
   if (extRef) query = query.eq("ext_ref", extRef)
   const { error } = await query
 

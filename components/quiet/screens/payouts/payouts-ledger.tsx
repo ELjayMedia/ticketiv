@@ -11,6 +11,7 @@ import { Button } from "@/components/quiet/ui/button"
 import { Icon } from "@/components/quiet/ui/icon"
 import { RequestPayoutButton } from "@/components/quiet/screens/payouts/request-payout-button"
 import { PayoutAccountActions } from "@/components/quiet/screens/payouts/payout-account-actions"
+import { settlementRuleCopy } from "@/lib/payouts/payout-position"
 
 export interface PayoutsLedgerProps {
   orgId: string
@@ -185,7 +186,7 @@ export function PayoutsLedger(p: PayoutsLedgerProps) {
         <KPI
           label="Pending settlement"
           value={formatMoney(p.finance.pendingSettlementMinor, p.currency)}
-          sub={`${p.finance.settlementHoldDays}-day provider buffer`}
+          sub={settlementRuleCopy(p.finance.settlementHoldDays)}
         />
         <KPI
           label="Pending payout"

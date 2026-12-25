@@ -21,16 +21,23 @@ import { createServerSupabaseClient } from "@/lib/supabase-server"
 import { ensureCheckoutIdentity } from "@/lib/auth/checkout-identity"
 import { APP_URL } from "@/lib/env"
 import { assertEventTransactionsOpen } from "@/lib/events/lifecycle-server"
+import { BUYER_CONTACT_ERROR, checkBuyerContact } from "@/lib/checkout/contact"
+import { isPhoneTicketDeliveryAvailable } from "@/lib/notifications/phone-delivery"
+import { recordMarketingConsent } from "@/lib/checkout/marketing-consent"
 
 const PAYMENT_PROVIDER_COOKIE = "ticketiv_payment_provider"
 
 export interface StartCheckoutInput {
   eventId: string
   items: Array<{ ticketTypeId: string; quantity: number }>
+  /** Email, cellphone or both: at least one is needed to deliver the tickets. */
   buyerEmail: string
+  buyerPhone?: string
   /** Optional promo code applied to the new order before payment starts. */
   promoCode?: string | null
   provider?: PaymentProvider
+  /** The unticked "send me news about events" box was ticked. */
+  marketingOptIn?: boolean
 }
 
 export interface PromoApplyResult {
@@ -57,8 +64,14 @@ export async function startCheckoutAction(input: StartCheckoutInput): Promise<St
   const identity = await ensureCheckoutIdentity()
   if (!identity) return { ok: false, error: "Sign-in is unavailable right now. Please try again." }
 
-  const buyerEmail = (input.buyerEmail || identity.email || "").trim()
-  if (!buyerEmail) return { ok: false, error: "Add an email address to receive your tickets." }
+  // Email, phone or both. Signed-in buyers fall back to their account email
+  // only when they typed neither, so a phone-only choice is respected.
+  const typedEmail = (input.buyerEmail ?? "").trim()
+  const typedPhone = (input.buyerPhone ?? "").trim()
+  const contactEmail = typedEmail || (typedPhone ? "" : identity.email ?? "")
+  const phoneDelivery = await isPhoneTicketDeliveryAvailable()
+  const contact = checkBuyerContact({ email: contactEmail, phone: typedPhone, phoneDelivery })
+  if (!contact.ok) return { ok: false, error: BUYER_CONTACT_ERROR[contact.reason] }
 
   // Server actions are public POST endpoints: validate the selection as
   // strictly as the checkout APIs do rather than trusting the client cart.
@@ -105,13 +118,20 @@ export async function startCheckoutAction(input: StartCheckoutInput): Promise<St
     const cookieSelection = effectiveProviders.find((provider) => provider === cookieProvider)
     const requestedProvider = input.provider ?? cookieSelection ?? effectiveProviders[0]
     const provider = await assertPaymentProviderAvailableForEvent(input.eventId, requestedProvider, ticketTypeIds)
+    // Card checkout (Paystack) can't start without an email: stop before an
+    // order holds inventory rather than failing at the payment step.
+    if (paymentProvider(provider).requiresBuyerEmail && !contact.email) {
+      return { ok: false, error: BUYER_CONTACT_ERROR.email_required }
+    }
 
     const order = await createOrder({
       eventId: input.eventId,
       purchaserId: identity.userId,
-      purchaserEmail: buyerEmail,
+      purchaserEmail: contact.email,
+      purchaserPhone: contact.phone,
       items,
     })
+    if (input.marketingOptIn === true) await recordMarketingConsent(order.order.id, "checkout")
 
     // Apply the promo code (if any) BEFORE the payment attempt so the
     // payment provider charges the discounted total. If application fails

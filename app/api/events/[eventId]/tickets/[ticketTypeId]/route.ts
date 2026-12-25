@@ -1,3 +1,4 @@
+import { licensedCapacityMessage } from "@/lib/events/licensed-capacity"
 import { NextResponse, type NextRequest } from "next/server"
 
 import { isEventManager } from "@/lib/events/manage-access"
@@ -141,7 +142,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     .select("id, name, price_cents, currency, quota, per_user_limit, sales_status, is_reserved_seating, payment_providers, created_at")
     .single()
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 400 })
+  if (error) return NextResponse.json({ error: licensedCapacityMessage(error) ?? error.message }, { status: licensedCapacityMessage(error) ? 409 : 400 })
 
   if (Object.keys(channelPatch).length > 0) {
     await admin.from("ticket_type_channels").upsert({ ticket_type_id: ticketTypeId, channel: "online", ...channelPatch })
@@ -187,7 +188,7 @@ export async function DELETE(_request: NextRequest, context: RouteContext) {
 
   await admin.from("ticket_type_channels").delete().eq("ticket_type_id", ticketTypeId)
   const { error } = await admin.from("ticket_types").delete().eq("id", ticketTypeId).eq("event_id", eventId)
-  if (error) return NextResponse.json({ error: error.message }, { status: 400 })
+  if (error) return NextResponse.json({ error: licensedCapacityMessage(error) ?? error.message }, { status: licensedCapacityMessage(error) ? 409 : 400 })
 
   await admin.from("audit_log").insert({
     org_id: event.org_id,

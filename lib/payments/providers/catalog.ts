@@ -30,6 +30,8 @@ export interface PaymentProviderDescriptor {
   refunds: "automatic" | "manual"
   /** The processor only takes whole major units (no cents). */
   wholeMajorUnitsOnly: boolean
+  /** The processor won't start a payment without the buyer's email (receipts). */
+  requiresBuyerEmail: boolean
 }
 
 export const PAYMENT_PROVIDER_CATALOG = {
@@ -42,6 +44,8 @@ export const PAYMENT_PROVIDER_CATALOG = {
     handoff: "hosted_redirect",
     refunds: "automatic",
     wholeMajorUnitsOnly: false,
+    // transaction/initialize rejects a request without `email`.
+    requiresBuyerEmail: true,
   },
   momo: {
     label: "MTN MoMo",
@@ -52,6 +56,7 @@ export const PAYMENT_PROVIDER_CATALOG = {
     refunds: "automatic",
     // Collections `requesttopay` has no minor unit.
     wholeMajorUnitsOnly: true,
+    requiresBuyerEmail: false,
   },
   deltapay: {
     label: "DeltaPay",
@@ -62,6 +67,7 @@ export const PAYMENT_PROVIDER_CATALOG = {
     handoff: "hosted_redirect",
     refunds: "manual",
     wholeMajorUnitsOnly: false,
+    requiresBuyerEmail: false,
   },
 } as const satisfies Record<string, PaymentProviderDescriptor>
 

@@ -82,6 +82,20 @@ export function visibleOrgNavItems({ role, storedRole, isPlatformAdmin }: OrgNav
   });
 }
 
+// Payouts stays a direct route and is linked from Finance. Only combine the
+// entries when the current role already has both; never add a capability.
+export function workspaceOrgNavItems(access: OrgNavAccess) {
+  const items = visibleOrgNavItems(access);
+  const showMoney = items.some(({ section }) => section === "finance") &&
+    items.some(({ section }) => section === "payouts");
+  if (!showMoney) return items;
+  return items
+    .filter(({ section }) => section !== "payouts")
+    .map((item) => item.section === "finance"
+      ? { ...item, label: "Money", also: [...(item.also ?? []), "payouts"] }
+      : item);
+}
+
 function itemHref(item: OrgNavItem, orgId: string) {
   return item.href ?? `/orgs/${orgId}/${item.path}`;
 }
@@ -101,7 +115,7 @@ interface OrgNavProps extends OrgNavAccess {
 
 export function OrgSidebar({ orgId, orgName, roleLabel, ...access }: OrgNavProps) {
   const pathname = usePathname() ?? "";
-  const items = visibleOrgNavItems(access);
+  const items = workspaceOrgNavItems(access);
 
   return (
     <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r border-line bg-surface md:flex print:hidden">
@@ -156,7 +170,7 @@ export function OrgSidebar({ orgId, orgName, roleLabel, ...access }: OrgNavProps
 
 export function OrgTopTabs({ orgId, orgName, ...access }: OrgNavProps) {
   const pathname = usePathname() ?? "";
-  const items = visibleOrgNavItems(access);
+  const items = workspaceOrgNavItems(access);
 
   return (
     <div className="sticky top-0 z-30 border-b border-line bg-surface pt-[env(safe-area-inset-top)] md:hidden print:hidden">

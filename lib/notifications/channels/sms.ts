@@ -4,6 +4,7 @@ import type { EnvSnapshot } from "@/lib/integrations/catalog"
 import { hasRequiredSettings, resolveChannel } from "@/lib/integrations/runtime"
 
 import type { ChannelResult } from "./types"
+import { uatPhoneRecipientAllowed } from "./uat-recipient-guard"
 
 // SMS channel adapter — the fallback for buyers without WhatsApp / on basic
 // devices. Provider is selected via SMS_PROVIDER:
@@ -49,6 +50,10 @@ export const SMS_SENDERS: Record<string, SmsSender | undefined> = {
 }
 
 export async function sendSms(message: SmsMessage): Promise<ChannelResult> {
+  // UAT holds real customer numbers copied from production: never message them.
+  if (!uatPhoneRecipientAllowed(message.to)) {
+    return { status: "skipped", reason: "UAT: number is not on UAT_PHONE_ALLOWLIST", provider: "sms" }
+  }
   const resolved = await resolveChannel("sms")
   const provider = resolved?.integration.selectedBy?.value ?? process.env.SMS_PROVIDER ?? "sms"
   const apiKey = resolved?.env.SMS_API_KEY?.trim()

@@ -2,6 +2,7 @@ import Link from "next/link"
 import { SignupForm } from "@/components/auth/signup-form"
 import { Logo } from "@/components/Logo"
 import { requestedNext } from "@/lib/auth/redirect"
+import { isPhoneSignupAvailable } from "@/lib/auth/phone-signup"
 
 export const metadata = { title: "Create a Ticketiv account" }
 
@@ -11,7 +12,12 @@ export default async function SignupPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>
 }) {
   const params = await searchParams
-  const next = requestedNext({ get: (name) => { const v = params[name]; return typeof v === "string" ? v : null } })
+  const get = (name: string) => { const v = params[name]; return typeof v === "string" ? v : null }
+  const next = requestedNext({ get })
+  // Guests arrive from their tickets with the contact they used at checkout.
+  const defaultEmail = (get("email") ?? "").slice(0, 254)
+  const defaultPhone = (get("phone") ?? "").slice(0, 32)
+  const phoneSignupAvailable = await isPhoneSignupAvailable()
 
   return (
     <main className="page-frame grid min-h-dvh gap-8 py-8 lg:grid-cols-[0.9fr_1.1fr] lg:items-center lg:py-12">
@@ -30,8 +36,8 @@ export default async function SignupPage({
         <div>
           <p className="font-mono text-[11px] uppercase tracking-wider text-ink-3">Account sign-up</p>
           <h1 className="mt-3 text-[32px] font-semibold leading-[1.05] tracking-tight text-ink">Create your account.</h1>
-          <p className="mt-3 text-[14px] leading-6 text-ink-3">Your name, email and a password.</p>
-          <div className="mt-8"><SignupForm next={next} /></div>
+          <p className="mt-3 text-[14px] leading-6 text-ink-3">Your name, an email address or cellphone number, and a password.</p>
+          <div className="mt-8"><SignupForm next={next} defaultEmail={defaultEmail} defaultPhone={defaultPhone} phoneSignupAvailable={phoneSignupAvailable} /></div>
           <p className="mt-8 font-mono text-[11px] text-ink-3">Organizer registration has its own verified-email journey and remains separate from this account sign-up.</p>
         </div>
       </section>

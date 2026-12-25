@@ -1,6 +1,7 @@
 import "server-only"
 import { eventTimeZone, formatInTimeZone } from "@ticketiv/shared"
 
+import { normalizeBuyerPhone } from "@/lib/checkout/contact"
 import { APP_URL } from "@/lib/env"
 import { getTicketivPublicOrigin } from "@/lib/public-url"
 import { createAdminClient } from "@/lib/supabase/admin"
@@ -34,6 +35,11 @@ export interface DeliverTicketsOptions {
   force?: boolean
   /** Send the email to this address instead of the order's buyer email. */
   toEmail?: string | null
+  /**
+   * Send to exactly these contacts (the UAT free-claim pilot): no profile
+   * fallback, and only the channels these contacts can reach.
+   */
+  exactRecipient?: { email: string | null; phone: string | null }
 }
 
 /** Returns what each channel did, or null when there was nothing to deliver. */
@@ -46,7 +52,7 @@ export async function deliverTicketsForOrder(
 
     const { data: order } = await admin
       .from("orders")
-      .select("id, buyer_id, buyer_email, email, total_cents, currency")
+      .select("id, buyer_id, buyer_email, email, buyer_phone, phone, total_cents, currency")
       .eq("id", orderId)
       .maybeSingle()
 
@@ -54,7 +60,7 @@ export async function deliverTicketsForOrder(
 
     const { data: items } = await admin
       .from("order_items")
-      .select("id, ticket_type_id, status, ticket_types(name, event_id, events(title, starts_at, ends_at, tz, venues(tz)))")
+      .select("id, ticket_type_id, status, ticket_types(name, event_id, admission_date_id, events(title, starts_at, ends_at, tz, venues(name, tz)))")
       .eq("order_id", orderId)
       .in("status", ["issued", "checked_in", "transferred"])
 
@@ -66,6 +72,18 @@ export async function deliverTicketsForOrder(
     const event = ticketType?.events
     const eventId: string | null = ticketType?.event_id ?? null
     const start = event?.starts_at ? new Date(event.starts_at) : null
+
+    // TICK-510: a day-specific ticket is for one session, so the message
+    // shows that session's start (as the ticket page does), not the event's.
+    let displayStart = start
+    if (ticketType?.admission_date_id) {
+      const { data: session } = await admin
+        .from("event_dates")
+        .select("starts_at")
+        .eq("id", ticketType.admission_date_id)
+        .maybeSingle()
+      if (session?.starts_at) displayStart = new Date(session.starts_at)
+    }
 
     // Token TTL = event end + 7 days. Multi-day events: max(event_dates.ends_at).
     // Fallback chain: events.ends_at → max(event_dates.ends_at) → starts_at + 24h.
@@ -100,10 +118,14 @@ export async function deliverTicketsForOrder(
 
     // Resolve recipient + opt-in. WhatsApp/SMS need a phone; email opt-in is
     // honoured (defaults to on when no preference row exists).
-    const recipientEmail = options.toEmail ?? order.buyer_email ?? order.email ?? null
+    const exact = options.exactRecipient
+    const recipientEmail = exact ? exact.email : options.toEmail ?? order.buyer_email ?? order.email ?? null
     let emailOptIn = true
-    let phone: string | null = null
-    if (order.buyer_id) {
+    // The number typed at checkout is the buyer's choice for this order (and
+    // the only one a guest has); the profile number is the fallback.
+    let phone: string | null = order.buyer_phone?.trim() || order.phone?.trim() || null
+    if (exact) phone = exact.phone
+    if (order.buyer_id && !exact) {
       const { data: prefs } = await admin
         .from("user_notification_preferences")
         .select("email_opt_in")
@@ -111,12 +133,16 @@ export async function deliverTicketsForOrder(
         .maybeSingle()
       if (prefs && prefs.email_opt_in === false) emailOptIn = false
 
-      const { data: profile } = await admin
-        .from("profiles")
+      // profiles.phone is always null now; the number is in the private profile.
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { data: profile } = await (admin.from as any)("user_private_profiles")
         .select("phone")
         .eq("user_id", order.buyer_id)
         .maybeSingle()
-      phone = (profile?.phone as string | null) ?? null
+      const profilePhone = (profile?.phone as string | null)?.trim() || null
+      // Profile numbers can be saved in local form ("7612 3456"); WhatsApp
+      // and SMS providers need the country code.
+      phone = phone ?? (profilePhone ? normalizeBuyerPhone(profilePhone) ?? profilePhone : null)
     }
 
     return await sendTransactionalNotification({
@@ -129,11 +155,15 @@ export async function deliverTicketsForOrder(
       payload: {
         eventName: event?.title ?? "your event",
         // The event's time as the clock reads where it happens.
-        eventDate: start ? formatInTimeZone(start, { dateStyle: "medium", timeStyle: "short" }, eventTimeZone(event?.tz, event?.venues?.tz), "en-SZ") : "",
+        eventDate: displayStart ? formatInTimeZone(displayStart, { dateStyle: "medium", timeStyle: "short" }, eventTimeZone(event?.tz, event?.venues?.tz), "en-SZ") : "",
+        venueName: event?.venues?.name ?? undefined,
         ticketType: ticketType?.name ?? "General",
         ticketCount: issued.length,
         totalLabel: moneySzl(order.total_cents ?? 0, order.currency ?? "SZL"),
         ticketUrl,
+        // The order card (event, date, venue, count) for the WhatsApp
+        // template's image header. Only for order links: never a QR.
+        previewImageUrl: orderToken ? `${TICKET_BASE_URL}/api/orders/preview/${orderToken}` : undefined,
         receiptUrl: `${TICKET_BASE_URL}/orders/${order.id}/confirmation`,
         claimUrl: `${TICKET_BASE_URL}/tickets`,
       },

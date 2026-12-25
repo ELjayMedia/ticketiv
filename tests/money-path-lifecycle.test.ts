@@ -26,6 +26,9 @@ const configured = Boolean(SERVICE_KEY && isIsolatedUatTarget(URL_) && process.e
 
 const TAG = `e2e-money-${Date.now()}`
 const PAYSTACK_CURRENCY = "ZAR"
+// Setup, teardown and the redelivery check each make several ordered
+// requests to the isolated UAT API from a remote runner.
+const FIXTURE_TIMEOUT_MS = 60_000
 
 interface Fixture {
   orgId: string
@@ -52,7 +55,7 @@ async function must<T>(label: string, p: PromiseLike<{ data: T | null; error: { 
   return data
 }
 
-describe.skipIf(!configured)("money path lifecycle (database-asserted)", () => {
+describe.skipIf(!configured)("money path lifecycle (database-asserted)", { timeout: 30_000 }, () => {
   beforeAll(async () => {
     admin = createClient(URL_!, SERVICE_KEY!, { auth: { persistSession: false, autoRefreshToken: false } })
 
@@ -144,7 +147,7 @@ describe.skipIf(!configured)("money path lifecycle (database-asserted)", () => {
     )
 
     fx = { orgId: org.id, eventId: event.id, wrongEventId: wrongEvent.id, ticketTypeId: tt.id, buyerId }
-  })
+  }, FIXTURE_TIMEOUT_MS)
 
   afterAll(async () => {
     if (!admin) return
@@ -184,7 +187,7 @@ describe.skipIf(!configured)("money path lifecycle (database-asserted)", () => {
       const { error } = await admin.auth.admin.deleteUser(buyerId)
       if (error) throw new Error(`delete synthetic buyer: ${error.message}`)
     }
-  })
+  }, FIXTURE_TIMEOUT_MS)
 
   it("creates a pending order that holds inventory", async () => {
     if (!admin || !fx) throw new Error("money-path UAT setup did not initialize")

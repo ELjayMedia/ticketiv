@@ -40,17 +40,19 @@ export function LoginForm({ next, linkError, notice, internal = false }: LoginFo
 
   return (
     <div className="flex flex-col gap-6">
-      <AuthSteps badge="Account login" steps={["Email + password", "Continue"]} />
+      <AuthSteps badge="Account login" steps={["Email or cellphone + password", "Continue"]} />
 
       <form action={formAction} className="flex flex-col gap-5">
         {next && <input type="hidden" name="next" value={next} />}
         <FormField
-          label="Email address *"
-          name="email"
-          type="email"
+          label="Email or cellphone number *"
+          name="identifier"
+          type="text"
           inputMode="email"
-          autoComplete="email"
-          placeholder="you@example.com"
+          autoComplete="username"
+          autoCapitalize="none"
+          spellCheck={false}
+          placeholder="you@example.com or 7612 3456"
           defaultValue={state.values?.email ?? ""}
           required
         />

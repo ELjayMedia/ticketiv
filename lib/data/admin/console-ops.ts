@@ -2,6 +2,7 @@ import "server-only"
 import { DEFAULT_EVENT_TIME_ZONE } from "@ticketiv/shared"
 
 import { createAdminClient } from "@/lib/supabase/admin"
+import { summarizeCaseDelivery, type CaseDeliveryEvidence } from "@/lib/super-admin/case-delivery"
 import { guideCompleteness, mapGuide } from "@/lib/data/companion"
 import { autoForwardAt, timeLeftLabel } from "@/lib/events/duplicates-core"
 import { emailsFor, humanFailureReason, loadNotes, personName, untyped, type AdminNote } from "@/lib/data/admin/console"
@@ -519,7 +520,7 @@ export async function validViewAsSession(sessionId: string, actorId: string, use
 
 export interface CaseMatch {
   people: Array<{ id: string; name: string; email: string | null }>
-  orders: Array<{ id: string; ref: string; status: string; eventTitle: string | null; createdAt: string }>
+  orders: Array<{ id: string; ref: string; status: string; eventTitle: string | null; createdAt: string; delivery: CaseDeliveryEvidence }>
   suggestions: Array<{ text: string; href: string; cta: string }>
   matchedBy: string | null
 }
@@ -542,7 +543,7 @@ export async function matchCaseRecords(email: string | null, phone: string | nul
         if (email && probes[Math.floor(index / 2)] === email && row.email?.toLowerCase() !== email) continue
         people.set(row.user_id, { id: row.user_id, name: personName(row), email: row.email })
       } else {
-        orders.set(row.order_id, { id: row.order_id, ref: orderRef(row.order_id), status: row.status, eventTitle: row.event_title, createdAt: row.created_at })
+        orders.set(row.order_id, { id: row.order_id, ref: orderRef(row.order_id), status: row.status, eventTitle: row.event_title, createdAt: row.created_at, delivery: "unrecorded" })
       }
     }
   })
@@ -552,15 +553,21 @@ export async function matchCaseRecords(email: string | null, phone: string | nul
   if (orderList.length) {
     const ids = orderList.map((o) => o.id)
     const [deliveries, refs, refunds] = await Promise.all([
-      admin.from("notifications").select("status, payload, created_at").eq("type", "ticket_issued").in("payload->>order_id", ids),
+      admin.from("notifications").select("channel, status, payload, created_at").eq("type", "ticket_issued").in("payload->>order_id", ids),
       db.from("payment_support_references").select("order_id").in("order_id", ids),
       admin.from("refunds").select("status, provider_payload").eq("status", "requested").in("provider_payload->>order_id", ids),
     ])
-    const undelivered = undeliveredOrders(
-      ((deliveries.data ?? []) as any[]).map((d) => ({ order_id: d.payload?.order_id ?? null, status: d.status, created_at: d.created_at })),
-    ).map((u) => u.orderId)
+    const deliveryRows = (deliveries.data ?? []).flatMap((row) => {
+      const payload = row.payload
+      if (!payload || typeof payload !== "object" || Array.isArray(payload) || typeof payload.order_id !== "string") return []
+      return [{ order_id: payload.order_id, channel: row.channel, status: row.status, created_at: row.created_at }]
+    })
+    for (const order of orderList) {
+      order.delivery = summarizeCaseDelivery(deliveries.error ? null : deliveryRows.filter((row) => row.order_id === order.id))
+    }
+    const undelivered = undeliveredOrders(deliveryRows).map((u) => u.orderId)
     for (const id of undelivered) {
-      suggestions.push({ text: `The tickets for order ${orderRef(id)} never arrived. Check the email address on the order, then resend.`, href: `/super-admin/order/${id}`, cta: "Open the order to resend" })
+      suggestions.push({ text: `A ticket send failed for order ${orderRef(id)}. Check the email address and the order history before resending.`, href: `/super-admin/order/${id}`, cta: "Open the order to resend" })
     }
     const failedPayments = new Set(((refs.data ?? []) as any[]).map((r) => r.order_id))
     for (const order of orderList.filter((o) => failedPayments.has(o.id) && o.status !== "paid")) {

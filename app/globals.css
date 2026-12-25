@@ -182,3 +182,36 @@ body {
   );
   border: 1px solid var(--color-ink);
 }
+
+/* Ticket "Stub" (Option A) — half-circle notches either side of the tear
+   line. Each half masks its own two corners at the seam, so the notches stay
+   see-through over the blurred cover. Stacked on phones (seam is horizontal),
+   a landscape strip from md up (seam is vertical). */
+.ticket-stub-head,
+.ticket-stub-body {
+  --notch: 12px;
+  -webkit-mask: var(--stub-mask);
+  mask: var(--stub-mask);
+}
+.ticket-stub-head {
+  --stub-mask:
+    radial-gradient(circle at 0 100%, #0000 var(--notch), #000 calc(var(--notch) + 0.5px)) 0 0 / 51% 100% no-repeat,
+    radial-gradient(circle at 100% 100%, #0000 var(--notch), #000 calc(var(--notch) + 0.5px)) 100% 0 / 51% 100% no-repeat;
+}
+.ticket-stub-body {
+  --stub-mask:
+    radial-gradient(circle at 0 0, #0000 var(--notch), #000 calc(var(--notch) + 0.5px)) 0 0 / 51% 100% no-repeat,
+    radial-gradient(circle at 100% 0, #0000 var(--notch), #000 calc(var(--notch) + 0.5px)) 100% 0 / 51% 100% no-repeat;
+}
+@media (min-width: 48rem) {
+  .ticket-stub-head {
+    --stub-mask:
+      radial-gradient(circle at 100% 0, #0000 var(--notch), #000 calc(var(--notch) + 0.5px)) 0 0 / 100% 51% no-repeat,
+      radial-gradient(circle at 100% 100%, #0000 var(--notch), #000 calc(var(--notch) + 0.5px)) 0 100% / 100% 51% no-repeat;
+  }
+  .ticket-stub-body {
+    --stub-mask:
+      radial-gradient(circle at 0 0, #0000 var(--notch), #000 calc(var(--notch) + 0.5px)) 0 0 / 100% 51% no-repeat,
+      radial-gradient(circle at 0 100%, #0000 var(--notch), #000 calc(var(--notch) + 0.5px)) 0 100% / 100% 51% no-repeat;
+  }
+}

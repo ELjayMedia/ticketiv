@@ -30,7 +30,7 @@ const TICKET_BASE_URL = getTicketivPublicOrigin(process.env.NEXT_PUBLIC_TICKET_B
 // read from v_my_tickets, so transferred/refunded/revoked/checked-in tickets
 // show their badge accurately.
 
-export const metadata = { title: "Your tickets" }
+export const metadata = { title: "Your tickets", robots: { index: false, follow: false } }
 export const dynamic = "force-dynamic"
 
 const STATUS_LABEL: Record<TicketDisplayStatus, string> = {
@@ -77,9 +77,12 @@ export default async function OrderTokenPage({
   // links from outliving the bundle link the buyer was given.
   const perItemExpSeconds = Math.floor(verification.expiresAt.getTime() / 1000)
   const eventTitle = rows[0].event_title
-  const start = rows[0].event_starts_at ? new Date(rows[0].event_starts_at) : null
+  // TICK-510: a day-specific order shows its session, not the event start.
+  const startIso = rows[0].admission_starts_at ?? rows[0].event_starts_at
+  const start = startIso ? new Date(startIso) : null
 
   const orderUrl = `${TICKET_BASE_URL}/o/${token}`
+  const boughtAsGuest = await isGuestOrder(admin, verification.orderId)
 
   return (
     <main className="flex min-h-dvh flex-col bg-bg">
@@ -144,7 +147,54 @@ export default async function OrderTokenPage({
         <p className="px-1 text-[12px] text-ink-3">
           Tap a ticket to open it, or use Forward to send just that ticket to a friend. Each ticket has its own secure QR.
         </p>
+
+        {boughtAsGuest && (
+          <Card>
+            <CardBody className="flex flex-col gap-3 p-5">
+              <div className="flex items-start gap-3">
+                <Icon name="user" size={18} className="mt-0.5 text-ink-3" />
+                <div className="flex flex-col gap-1">
+                  <p className="text-[14px] font-semibold text-ink">Keep these tickets in an account</p>
+                  <p className="text-[13px] text-ink-3">
+                    Create a free Ticketiv account with the email or cellphone number you bought with, and these
+                    tickets move into it: open them on any device and find them next time.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Link
+                  href="/signup?next=/tickets"
+                  className="inline-flex h-9 items-center rounded-[var(--radius-md)] bg-ink px-4 text-[13px] font-semibold text-surface"
+                >
+                  Create an account
+                </Link>
+                <Link
+                  href="/login?next=/tickets"
+                  className="inline-flex h-9 items-center rounded-[var(--radius-md)] border border-line px-4 text-[13px] font-semibold text-ink"
+                >
+                  I have one
+                </Link>
+              </div>
+            </CardBody>
+          </Card>
+        )}
       </div>
     </main>
   )
+}
+
+/**
+ * True when the order was bought in a guest (anonymous) checkout session. The
+ * sign-up prompt never includes the buyer's contact details: this link is
+ * often forwarded.
+ */
+async function isGuestOrder(admin: ReturnType<typeof createAdminClient>, orderId: string): Promise<boolean> {
+  try {
+    const { data: order } = await admin.from("orders").select("buyer_id").eq("id", orderId).maybeSingle()
+    if (!order?.buyer_id) return false
+    const { data } = await admin.auth.admin.getUserById(order.buyer_id)
+    return Boolean((data.user as { is_anonymous?: boolean } | null)?.is_anonymous)
+  } catch {
+    return false
+  }
 }

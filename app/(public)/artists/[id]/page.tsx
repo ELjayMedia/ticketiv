@@ -13,6 +13,7 @@ import { BookingRequestForm } from "@/components/artists/booking-request-form"
 import { submitArtistBookingAction } from "@/lib/artists/booking-actions"
 import { getOrgUpcomingEvents } from "@/lib/artists/bookings-data"
 import { getMyManagedOrgs } from "@/lib/venues/marketplace-data"
+import { getEljayTunesArtist } from "@/lib/artists/eljaytunes"
 import { ExpandableText } from "@/components/quiet/screens/event-detail/expandable-text"
 import type { ArtistRecord } from "@/types"
 import {
@@ -91,7 +92,10 @@ export default async function ArtistPage({ params, searchParams }: ArtistPagePro
   const shownDates = activeCity ? currentDates.filter((d) => d.city === activeCity) : currentDates
   const monthGroups = groupTourDatesByMonth(shownDates)
 
-  const follow = await getFollowSnapshot("artist", artist.id)
+  const [follow, eljayTunes] = await Promise.all([
+    getFollowSnapshot("artist", artist.id),
+    getEljayTunesArtist(artist.id),
+  ])
   const raw = artist as any
   const isHttps = (v: unknown): v is string => typeof v === "string" && /^https:\/\//i.test(v)
   const profile = {
@@ -267,6 +271,11 @@ export default async function ArtistPage({ params, searchParams }: ArtistPagePro
               <h2 className="text-h3">About {artist.name}</h2>
               {artist.bio ? (
                 <ExpandableText text={artist.bio} />
+              ) : eljayTunes?.bio ? (
+                <>
+                  <ExpandableText text={eljayTunes.bio} />
+                  <a className="text-sm font-semibold text-accent hover:underline" href={eljayTunes.href}>Biography from EljayTunes</a>
+                </>
               ) : (
                 <p className="text-[13px] text-ink-3">No biography yet.</p>
               )}
@@ -301,6 +310,24 @@ export default async function ArtistPage({ params, searchParams }: ArtistPagePro
           </Card>
 
           {bookingPanel}
+
+          {eljayTunes ? (
+            <Card>
+              <div className="flex flex-col gap-3 p-5">
+                <h2 className="text-h3">Music</h2>
+                {eljayTunes.releases.length > 0 ? (
+                  <ul className="space-y-2" aria-label="EljayTunes releases">
+                    {eljayTunes.releases.map((release) => (
+                      <li key={release.id}>
+                        <a className="text-sm font-semibold hover:underline" href={release.href}>{release.title}</a>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+                <a className="text-sm font-semibold text-accent hover:underline" href={eljayTunes.href}>Listen on EljayTunes</a>
+              </div>
+            </Card>
+          ) : null}
 
           {profile.pressKitUrl || profile.bookingEmail || profile.bookingInfo ? (
             <Card>

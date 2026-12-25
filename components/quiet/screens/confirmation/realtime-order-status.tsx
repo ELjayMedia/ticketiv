@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { Icon } from "@/components/quiet/ui/icon";
 import { createClientSupabaseClient } from "@/lib/supabase-client";
 
 interface RealtimeOrderStatusProps {
@@ -53,4 +54,24 @@ export function RealtimeOrderStatus({ orderId, active }: RealtimeOrderStatusProp
   }, [orderId, active, router]);
 
   return null;
+}
+
+
+// A manual fallback for shoppers on networks where realtime cannot connect.
+// Refresh the existing order read; this control does not start another payment.
+export function CheckPaymentStatusButton() {
+  const router = useRouter();
+  const [checking, startCheck] = useTransition();
+
+  return (
+    <button
+      type="button"
+      disabled={checking}
+      onClick={() => startCheck(() => router.refresh())}
+      className="flex min-h-11 w-full items-center justify-center gap-2 rounded-[var(--radius-md)] bg-accent px-4 py-3.5 text-[14px] font-semibold text-white hover:opacity-90 disabled:opacity-60"
+    >
+      <Icon name="clock" size={16} />
+      {checking ? "Checking payment…" : "Check payment status"}
+    </button>
+  );
 }

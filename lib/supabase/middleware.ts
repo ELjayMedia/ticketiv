@@ -58,10 +58,14 @@ function recoverSignedOutSession(request: NextRequest, path: string, error: unkn
  *
  * Public APIs with their own verification:
  *   /api/discover/*, /api/search/suggest, /api/mobile/tickets/*, /api/mobile/organizer/*,
+ *   /api/orders/preview/*, /t/*, /o/* (signed ticket / order token),
  *   selected /api/scanner/* device endpoints,
  *   /api/payouts, /api/payments/paystack/webhook, /api/payments/momo/callback,
  *   /api/payments/deltapay/* (checkout return/callback, signed wallet callback),
- *   /api/integrations/payments/<provider>/webhook
+ *   /api/integrations/payments/<provider>/webhook,
+ *   /api/v1/integrations/n8n/daily-totals (signed by n8n),
+ *   /api/v1/integrations/connect/support/lookup (signed by ELJAY Connect),
+ *   /api/v1/integrations/eljaytunes/artists/<id>/shows (public shows only)
  *
  * Onboarding gate:
  *   /onboarding — requires session, allowed without a handle
@@ -82,6 +86,9 @@ function recoverSignedOutSession(request: NextRequest, path: string, error: unkn
 /** /api/integrations/payments/<provider>/webhook, one path segment for the provider. */
 const PAYMENT_WEBHOOK_PATH = /^\/api\/integrations\/payments\/[a-z0-9_-]+\/webhook$/
 
+/** /api/v1/integrations/eljaytunes/artists/<id>/shows, one path segment for the artist. */
+const ELJAYTUNES_SHOWS_PATH = /^\/api\/v1\/integrations\/eljaytunes\/artists\/[^/]+\/shows$/
+
 export async function updateSession(request: NextRequest) {
   let response = NextResponse.next({ request })
   const path = request.nextUrl.pathname
@@ -98,9 +105,22 @@ export async function updateSession(request: NextRequest) {
     path === "/api/health" ||
     path.startsWith("/api/health/") ||
     path.startsWith("/api/cron/") ||
+    // Supabase Auth's Send SMS hook: signed by Supabase, verified in the route.
+    path === "/api/auth/send-sms-hook" ||
     path.startsWith("/api/discover/") ||
     path === "/api/search/suggest" ||
     path.startsWith("/api/mobile/tickets/") ||
+    // Order link preview card: gated by the signed order token in the path.
+    // Meta fetches it (no session) as the WhatsApp ticket template header.
+    path.startsWith("/api/orders/preview/") ||
+    // Delivered ticket links (WhatsApp, SMS, email) and their preview images:
+    // the signed token in the path is the capability, so a buyer opening the
+    // link in a chat's in-app browser, a friend it was forwarded to, and the
+    // chat app's link-preview crawler all need to get through without a session.
+    path.startsWith("/t/") ||
+    path.startsWith("/o/") ||
+    // "Stop these messages" links: the signed token is the capability.
+    path.startsWith("/stop/") ||
     // Ticketiv Organizer app: bearer-token auth, verified in the route handlers.
     path.startsWith("/api/mobile/organizer/") ||
     path === "/api/payouts" ||
@@ -112,6 +132,12 @@ export async function updateSession(request: NextRequest) {
     path.startsWith("/api/payments/deltapay/") ||
     // Unified payment webhooks: each provider adapter verifies its own request.
     PAYMENT_WEBHOOK_PATH.test(path) ||
+    // n8n back office nightly totals: HMAC-signed by n8n, verified in the route.
+    path === "/api/v1/integrations/n8n/daily-totals" ||
+    // Support panel lookup: HMAC-signed by ELJAY Connect, verified in the route.
+    path === "/api/v1/integrations/connect/support/lookup" ||
+    // EljayTunes reads an artist's published shows: anonymous read under RLS.
+    ELJAYTUNES_SHOWS_PATH.test(path) ||
     // Browser CSP violation reports arrive from signed-out visitors too.
     path === "/api/csp-report" ||
     path.includes(".")

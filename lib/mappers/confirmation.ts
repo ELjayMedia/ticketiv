@@ -32,6 +32,7 @@ export interface ConfirmationProps {
   currency: Currency;
   paymentDescription: string;
   receiptEmail: string;
+  receiptPhone: string;
   /** Slug of the event so failed/pending states can offer a retry CTA. */
   eventSlug: string | null;
   firstTicketId: string;
@@ -61,13 +62,13 @@ function copyForState(state: ConfirmationState): { headline: string; statusNote:
     case "pending":
       return {
         headline: "Confirming your payment…",
-        statusNote: "We're waiting for your bank to confirm. This usually takes a few seconds.",
+        statusNote: "We're waiting for your payment provider. Check the status here before trying again.",
         paymentDescription: "Pending",
       };
     case "failed":
       return {
         headline: "Payment didn't go through.",
-        statusNote: "Your card or bank declined the charge. Pick a ticket again to retry.",
+        statusNote: "We couldn’t complete the payment. Choose your tickets again to retry.",
         paymentDescription: "Failed",
       };
     case "refunded":
@@ -101,8 +102,9 @@ export function mapConfirmation(order: BuyerOrder): ConfirmationProps {
     quantity: order.items.length,
     totalMinor: order.total_cents,
     currency: asCurrency(order.currency),
-    paymentDescription: copy.paymentDescription,
+    paymentDescription: state === "paid" && order.total_cents === 0 ? "No payment required" : copy.paymentDescription,
     receiptEmail: order.buyer_email ?? "",
+    receiptPhone: order.buyer_phone ?? "",
     eventSlug: first?.event_slug ?? null,
     firstTicketId: first?.id ?? "",
     eventId: order.event_id,

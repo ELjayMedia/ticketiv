@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { FreeClaimForm } from "@/components/quiet/screens/checkout/free-claim-form";
+import { isComplimentaryCart, isFreeClaimPilotEvent } from "@/lib/checkout/free-claim";
 import { MobileCheckout } from "@/components/quiet/screens/checkout/mobile-checkout";
 import { DesktopCheckout } from "@/components/quiet/screens/checkout/desktop-checkout";
 import { CheckoutProviderBridge } from "@/components/quiet/screens/checkout/checkout-provider-bridge";
@@ -12,13 +14,14 @@ import {
   mapCheckoutTicketType,
 } from "@/lib/mappers/checkout";
 import { loadCheckoutAvailability } from "@/lib/checkout/availability";
-import { clampCart, parseCartParam, serializeCart, type CartLine } from "@/lib/checkout/cart";
+import { clampCart, parseCartParam, serializeCart, ticketSelectionHref, type CartLine } from "@/lib/checkout/cart";
 import { getEffectivePaymentMethodsForEvent, getTicketTypePaymentMethods } from "@/lib/payments/availability";
 import {
   createPaymentChannelUnavailableError,
   reportPaymentChannelUnavailable,
 } from "@/lib/payments/errors";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
+import { isPhoneTicketDeliveryAvailable } from "@/lib/notifications/phone-delivery";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { deriveEventLifecycle } from "@/lib/events/lifecycle";
 
@@ -44,6 +47,10 @@ export default async function CheckoutPage({
 }) {
   const { id } = await params;
   const { hold: holdCode, items: itemsParam, tt, qty } = await searchParams;
+  const suppliedItems = parseCartParam(itemsParam);
+  const suppliedCart = suppliedItems.length > 0
+    ? suppliedItems
+    : tt ? parseCartParam(`${tt}:${Math.max(1, Number(qty) || 1)}`) : [];
 
   const supabase = await createServerSupabaseClient();
 
@@ -72,7 +79,7 @@ export default async function CheckoutPage({
       .gt("expires_at", new Date().toISOString())
       .maybeSingle();
 
-    if (!hold) redirect(`/events/${id}?hold_expired=1`);
+    if (!hold) redirect(ticketSelectionHref(id, suppliedCart, true));
 
     holdSeconds = Math.max(
       0,
@@ -106,12 +113,7 @@ export default async function CheckoutPage({
   const defaultBuyerEmail = user?.email ?? "";
 
   const mappedTypes = ticketTypes.map(mapCheckoutTicketType);
-  const requestedCart =
-    parseCartParam(itemsParam).length > 0
-      ? parseCartParam(itemsParam)
-      : tt
-        ? [{ ticketTypeId: tt, quantity: Math.max(1, Number(qty) || 1) }]
-        : holdCart;
+  const requestedCart = suppliedCart.length > 0 ? suppliedCart : holdCart;
   const cart = clampCart(requestedCart, mappedTypes);
   // Nothing (left) to buy — send the buyer back to the picker with whatever
   // they had, so they can choose again instead of paying for nothing.
@@ -124,13 +126,41 @@ export default async function CheckoutPage({
     redirect(`/events/${id}?${pickerParams.toString()}`);
   }
   const cartLines = mapCheckoutCartLines(cart, mappedTypes);
+  // Tickets can go to a cellphone (WhatsApp / SMS) instead of an email when
+  // a phone channel is configured. Signed-in buyers get their saved number.
+  const [phoneDelivery, defaultBuyerPhone] = await Promise.all([
+    isPhoneTicketDeliveryAvailable(),
+    user && supabase
+      ? // The saved number lives in the owner-only private profile, which the
+        // generated types don't cover yet.
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (supabase.from as any)("user_private_profiles")
+          .select("phone")
+          .eq("user_id", user.id)
+          .maybeSingle()
+          .then(({ data }: { data: { phone?: string | null } | null }) => data?.phone ?? "")
+      : Promise.resolve(""),
+  ]);
+  if (isFreeClaimPilotEvent(row.id) && isComplimentaryCart(cartLines)) {
+    return (
+      <FreeClaimForm
+        eventId={row.id}
+        lines={cartLines}
+        editTicketsHref={ticketSelectionHref(id, cart)}
+        defaultBuyerEmail={defaultBuyerEmail}
+        defaultBuyerPhone={defaultBuyerPhone}
+        phoneDelivery={phoneDelivery}
+      />
+    );
+  }
+
   // Only methods every ticket in the cart accepts. Organisers can limit a
   // ticket type to specific methods; by default each accepts all of them.
   const paymentMethods = await getEffectivePaymentMethodsForEvent(
     row.id,
     cart.map((line) => line.ticketTypeId),
   );
-  const editTicketsHref = `/events/${id}?${new URLSearchParams({ tickets: "1", items: serializeCart(cart) }).toString()}`;
+  const editTicketsHref = ticketSelectionHref(id, cart);
 
   // The tickets each have methods but share none: say which ticket takes
   // which method instead of a generic "checkout paused".
@@ -148,7 +178,7 @@ export default async function CheckoutPage({
               name: t.name,
               quantity: line.quantity,
               methods: t.methods.map((m) => m.label),
-              href: `/events/${id}/checkout?${new URLSearchParams({ items: serializeCart([line]) }).toString()}`,
+              href: ticketSelectionHref(id, [line]),
             };
           })}
         />
@@ -214,6 +244,8 @@ export default async function CheckoutPage({
             paymentMethods={paymentMethods}
             holdSeconds={holdSeconds}
             defaultBuyerEmail={defaultBuyerEmail}
+            defaultBuyerPhone={defaultBuyerPhone}
+            phoneDelivery={phoneDelivery}
           />
         </CheckoutProviderBridge>
       </div>
@@ -231,6 +263,8 @@ export default async function CheckoutPage({
             editTicketsHref={editTicketsHref}
             holdSeconds={holdSeconds}
             defaultBuyerEmail={defaultBuyerEmail}
+            defaultBuyerPhone={defaultBuyerPhone}
+            phoneDelivery={phoneDelivery}
           />
         </CheckoutProviderBridge>
       </div>

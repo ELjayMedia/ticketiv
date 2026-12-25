@@ -2177,6 +2177,7 @@ export type Database = {
           event_format: Database["public"]["Enums"]["event_format"]
           featured_priority: number | null
           id: string
+          licensed_capacity: number | null
           org_id: string
           payment_providers: string[]
           publish_at: string | null
@@ -2210,6 +2211,7 @@ export type Database = {
           event_format?: Database["public"]["Enums"]["event_format"]
           featured_priority?: number | null
           id?: string
+          licensed_capacity?: number | null
           org_id: string
           payment_providers?: string[]
           publish_at?: string | null
@@ -2243,6 +2245,7 @@ export type Database = {
           event_format?: Database["public"]["Enums"]["event_format"]
           featured_priority?: number | null
           id?: string
+          licensed_capacity?: number | null
           org_id?: string
           payment_providers?: string[]
           publish_at?: string | null
@@ -8312,6 +8315,7 @@ export type Database = {
         Args: {
           p_buyer_email: string
           p_buyer_id: string
+          p_buyer_phone?: string
           p_event_id: string
           p_holder_name?: string
           p_items: Json

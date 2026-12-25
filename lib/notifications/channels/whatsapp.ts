@@ -4,6 +4,7 @@ import type { EnvSnapshot } from "@/lib/integrations/catalog"
 import { hasRequiredSettings, resolveChannel } from "@/lib/integrations/runtime"
 
 import type { ChannelResult } from "./types"
+import { uatPhoneRecipientAllowed } from "./uat-recipient-guard"
 
 // WhatsApp channel adapter. Provider is selected via WHATSAPP_PROVIDER:
 //   "meta_cloud" — Meta WhatsApp Cloud API (graph.facebook.com)
@@ -29,6 +30,12 @@ import type { ChannelResult } from "./types"
 export interface WhatsAppMessage {
   to: string // E.164 phone
   body: string
+  /**
+   * Public image for a template's IMAGE header (the ticket card). Sent only
+   * when WHATSAPP_TEMPLATE_HEADER=image, because Meta rejects header
+   * parameters a template doesn't declare.
+   */
+  headerImageUrl?: string
 }
 
 export async function isWhatsAppConfigured(): Promise<boolean> {
@@ -54,6 +61,10 @@ export const WHATSAPP_SENDERS: Record<string, WhatsAppSender | undefined> = {
 }
 
 export async function sendWhatsApp(message: WhatsAppMessage): Promise<ChannelResult> {
+  // UAT holds real customer numbers copied from production: never message them.
+  if (!uatPhoneRecipientAllowed(message.to)) {
+    return { status: "skipped", reason: "UAT: number is not on UAT_PHONE_ALLOWLIST", provider: "whatsapp" }
+  }
   const resolved = await resolveChannel("whatsapp")
   const provider = resolved?.integration.selectedBy?.value ?? process.env.WHATSAPP_PROVIDER ?? "whatsapp"
   const apiKey = resolved?.env.WHATSAPP_API_KEY?.trim()
@@ -91,7 +102,13 @@ async function sendViaMetaCloud(message: WhatsAppMessage, accessToken: string, e
         template: {
           name: template,
           language: { code: env.WHATSAPP_TEMPLATE_LANG?.trim() || "en" },
-          components: [{ type: "body", parameters: [{ type: "text", text: message.body }] }],
+          components: [
+            ...(env.WHATSAPP_TEMPLATE_HEADER?.trim().toLowerCase() === "image" && message.headerImageUrl
+              ? [{ type: "header", parameters: [{ type: "image", image: { link: message.headerImageUrl } }] }]
+              : []),
+            // Template variables must be single-line. Keep the rendered layout in plain-text sends.
+            { type: "body", parameters: [{ type: "text", text: message.body.replace(/\s+/gu, " ").trim() }] },
+          ],
         },
       }
     : {

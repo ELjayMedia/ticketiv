@@ -18,6 +18,7 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }))
 vi.mock("@/lib/auth/landing", () => ({ landingForSession: mocks.landingForSession }))
+vi.mock("@/lib/rate-limit", () => ({ rateLimit: async () => ({ allowed: true }) }))
 vi.mock("next/headers", () => ({
   headers: async () => new Headers(mocks.origin ? { origin: mocks.origin } : {}),
 }))
@@ -76,7 +77,7 @@ describe("loginAction", () => {
     const state = await loginAction(INITIAL_AUTH_STATE, form({ email: " Ada@Example.com ", password: "wrong" }))
     expect(mocks.signInWithPassword).toHaveBeenCalledWith({ email: "ada@example.com", password: "wrong" })
     expect(state.status).toBe("error")
-    expect(state.message).toMatch(/email or password is incorrect/)
+    expect(state.message).toMatch(/password is incorrect/)
     expect(state.values).toEqual({ email: "ada@example.com" })
   })
 
@@ -179,5 +180,43 @@ describe("auth refactor guards", () => {
 
   it("sends admins straight to the command centre", () => {
     expect(read("app/(auth)/super-admin/login/page.tsx")).toContain('<LoginForm next="/super-admin" internal />')
+  })
+})
+
+describe("cellphone accounts", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.landingForSession.mockResolvedValue("/")
+  })
+
+  it("logs in with a cellphone number in any local format", async () => {
+    mocks.signInWithPassword.mockResolvedValue({ data: { session, user }, error: null })
+    await loginAction(INITIAL_AUTH_STATE, form({ identifier: "7612 3456", password: "secret123" }))
+    expect(mocks.signInWithPassword).toHaveBeenCalledWith({ phone: "+26876123456", password: "secret123" })
+  })
+
+  it("rejects something that is neither an email nor a phone", async () => {
+    const state = await loginAction(INITIAL_AUTH_STATE, form({ identifier: "12", password: "x" }))
+    expect(state.status).toBe("error")
+    expect(mocks.signInWithPassword).not.toHaveBeenCalled()
+  })
+
+  it("signs up with a phone and asks for the SMS code", async () => {
+    mocks.signUp.mockResolvedValue({ data: { session: null, user }, error: null })
+    const state = await signupAction(INITIAL_AUTH_STATE, form({
+      method: "phone", firstName: "Ada", surname: "Lovelace", phone: "7612 3456", password: "longenough", next: "/tickets",
+    }))
+    expect(state).toMatchObject({ status: "verify-phone", values: { phone: "+26876123456", next: "/tickets" } })
+    const args = mocks.signUp.mock.calls[0][0]
+    expect(args).toMatchObject({ phone: "+26876123456", password: "longenough", options: { channel: "sms" } })
+    expect(args).not.toHaveProperty("email")
+  })
+
+  it("needs a valid phone on a phone sign-up, no email", async () => {
+    const state = await signupAction(INITIAL_AUTH_STATE, form({
+      method: "phone", firstName: "Ada", surname: "Lovelace", phone: "12", password: "longenough",
+    }))
+    expect(state.status).toBe("error")
+    expect(mocks.signUp).not.toHaveBeenCalled()
   })
 })

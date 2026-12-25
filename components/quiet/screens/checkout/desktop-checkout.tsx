@@ -6,7 +6,8 @@ import { Icon } from "@/components/quiet/ui/icon";
 import { Card } from "@/components/quiet/ui/card";
 import { Photo, Divider } from "@/components/quiet/ui/primitives";
 import { Button } from "@/components/quiet/ui/button";
-import { FormField, Stepper } from "@/components/quiet/ui/form";
+import { SupportChatLink } from "@/components/quiet/screens/support/support-chat-link";
+import { Stepper } from "@/components/quiet/ui/form";
 import { useRouter } from "next/navigation";
 import { formatPrice, formatHoldTimer } from "@/lib/format";
 import { cartSubtotalMinor, checkoutTotalMinor, type CheckoutCartLine } from "@/lib/checkout/pricing";
@@ -20,7 +21,11 @@ import { BrandLockup } from "@/components/brand/brand-mark";
 import {
   DesktopPaymentMethodPicker,
   useCheckoutPaymentMethods,
+  useCheckoutSelectedProvider,
 } from "@/components/quiet/screens/checkout/checkout-provider-bridge";
+import { BuyerContactFields } from "@/components/quiet/screens/checkout/buyer-contact-fields";
+import { MarketingOptIn } from "@/components/quiet/screens/checkout/marketing-opt-in";
+import { paymentProvider } from "@/lib/payments/providers/catalog";
 
 /* ──────────────────────────────────────────────────────────────
  * Desktop checkout · `/events/[id]/checkout` on md+
@@ -49,6 +54,10 @@ interface DesktopCheckoutProps {
   holdSeconds?: number;
   /** Buyer's email; prefilled for signed-in users, empty for guests. */
   defaultBuyerEmail?: string;
+  /** Buyer's saved cellphone, if any. */
+  defaultBuyerPhone?: string;
+  /** WhatsApp or SMS delivery is configured, so a phone alone is enough. */
+  phoneDelivery?: boolean;
 }
 
 const STEPS = [
@@ -69,6 +78,8 @@ export function DesktopCheckout({
   editTicketsHref,
   holdSeconds = 522,
   defaultBuyerEmail = "",
+  defaultBuyerPhone = "",
+  phoneDelivery = false,
 }: DesktopCheckoutProps) {
   const router = useRouter();
   const items = lines.map((l) => ({ ticketTypeId: l.ticketTypeId, quantity: l.quantity }));
@@ -80,6 +91,9 @@ export function DesktopCheckout({
   const [submitting, setSubmitting] = React.useState(false);
   const [submitError, setSubmitError] = React.useState<string | null>(null);
   const [buyerEmail, setBuyerEmail] = React.useState(defaultBuyerEmail);
+  const [buyerPhone, setBuyerPhone] = React.useState(defaultBuyerPhone);
+  const [marketingOptIn, setMarketingOptIn] = React.useState(false);
+  const selectedProvider = useCheckoutSelectedProvider();
   const [promoFeedback, setPromoFeedback] = React.useState<string | null>(null);
   // The one promo control: previewed without creating an order, sent by code at payment.
   const [promo, setPromo] = React.useState<AppliedPromo | null>(null);
@@ -90,6 +104,8 @@ export function DesktopCheckout({
     const result = await startCheckoutAction({
       eventId: eventUuid,
       buyerEmail: buyerEmail.trim(),
+      buyerPhone: phoneDelivery ? buyerPhone.trim() : "",
+      marketingOptIn,
       items,
       promoCode: promo?.code ?? null,
     });
@@ -155,7 +171,17 @@ export function DesktopCheckout({
 
   const promoDiscount = promoDiscountMinor(promo, subtotalMinor);
   const total = checkoutTotalMinor(subtotalMinor, promoDiscount);
-  const payBlocker = checkoutPayBlocker({ buyerEmail, holdRemaining, lineCount: lines.length });
+  // Card checkout (Paystack) needs an email; the other methods don't.
+  const emailRequired =
+    total > 0 && selectedProvider !== null && paymentProvider(selectedProvider).requiresBuyerEmail;
+  const payBlocker = checkoutPayBlocker({
+    buyerEmail,
+    buyerPhone: phoneDelivery ? buyerPhone : "",
+    emailRequired,
+    phoneDelivery,
+    holdRemaining,
+    lineCount: lines.length,
+  });
 
   return (
     <div className="min-h-dvh bg-bg">
@@ -185,22 +211,19 @@ export function DesktopCheckout({
         <div className="flex flex-col gap-4">
           {/* Where the tickets go — the only detail the order uses. */}
           <Card className="p-5">
-            <h2 className="mb-1 text-[18px] font-semibold tracking-[-0.02em]">
-              Send tickets to
-            </h2>
-            <p className="mb-3.5 font-mono text-[11px] text-ink-3">
-              Your {quantity === 1 ? "ticket" : `${quantity} tickets`} and receipt go to this email.
-            </p>
-            <FormField
-              label="Email"
-              type="email"
-              value={buyerEmail}
-              onChange={(e) => setBuyerEmail(e.target.value)}
-              placeholder="you@example.com"
-              autoComplete="email"
-              autoFocus={!defaultBuyerEmail}
+            <BuyerContactFields
+              email={buyerEmail}
+              phone={buyerPhone}
+              onEmailChange={setBuyerEmail}
+              onPhoneChange={setBuyerPhone}
+              phoneDelivery={phoneDelivery}
+              emailRequired={emailRequired}
               disabled={submitting}
+              autoFocus={!defaultBuyerEmail && !defaultBuyerPhone}
             />
+            <div className="mt-3">
+              <MarketingOptIn checked={marketingOptIn} onChange={setMarketingOptIn} disabled={submitting} />
+            </div>
             <div className="mt-3">
               <PromoCodeInput
                 eventId={eventUuid}
@@ -230,7 +253,7 @@ export function DesktopCheckout({
               <Button
                 variant="default"
                 className="flex-1"
-                onClick={() => router.push(`/events/${eventId}`)}
+                onClick={() => router.push(editTicketsHref)}
               >
                 Back
               </Button>
@@ -347,12 +370,12 @@ export function DesktopCheckout({
               >
                 Buyer guarantee <Icon name="chevR" size={10} />
               </button>
-              <Link
-                href="/support"
+              <SupportChatLink
+                source="ticketiv_checkout"
                 className="inline-flex items-center gap-1 text-[11px] font-semibold text-accent"
               >
                 Need help? <Icon name="chevR" size={10} />
-              </Link>
+              </SupportChatLink>
               <Link
                 href="/refund-policy"
                 className="inline-flex items-center gap-1 text-[11px] font-semibold text-accent"

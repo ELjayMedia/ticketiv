@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 const mocks = vi.hoisted(() => ({
   context: { user: { id: "11111111-1111-4111-8111-111111111111", email: "support@example.com" }, role: "support_admin" } as any,
   deliver: vi.fn(),
+  ticketTokenConfigured: vi.fn(() => true),
   inserts: [] as Array<{ table: string; row: any }>,
   updates: [] as Array<{ table: string; row: any }>,
   rows: {} as Record<string, any>,
@@ -29,6 +30,7 @@ vi.mock("@/lib/payout-crypto-core", () => ({
   encryptPayoutDetails: (details: Record<string, unknown>) => `enc:v2:test:${Object.keys(details).join(",")}`,
 }))
 vi.mock("@/lib/notifications/ticket-delivery", () => ({ deliverTicketsForOrder: mocks.deliver }))
+vi.mock("@/lib/ticket-tokens", () => ({ isTicketTokenConfigured: mocks.ticketTokenConfigured }))
 vi.mock("@/lib/notifications/channels/email", () => ({ sendEmail: vi.fn(async () => ({ status: "sent", ref: "x", provider: "resend" })) }))
 vi.mock("@/lib/super-admin/auth", async () => {
   const { canDo } = await import("@/lib/super-admin/console")
@@ -148,6 +150,7 @@ describe("support actions", () => {
     mocks.updates.length = 0
     mocks.rows = {}
     mocks.context.role = "support_admin"
+    mocks.ticketTokenConfigured.mockReturnValue(true)
     mocks.deliver.mockResolvedValue([{ channel: "email", status: "sent" }])
   })
 
@@ -171,6 +174,16 @@ describe("support actions", () => {
     expect(audit.changes).toMatchObject({ business_action: "admin_console", action: "resend_tickets", reason: "Buyer never got the email" })
   })
 
+  it("does not send a buyer-only ticket link when signing is unavailable", async () => {
+    mocks.ticketTokenConfigured.mockReturnValue(false)
+    const reason = "Buyer never got the email"
+    const result = await resendTicketsAction(IDLE_RESULT, form({ orderId: ORDER, reason }))
+    expect(result).toMatchObject({ status: "error", message: expect.stringContaining("No email was sent.") })
+    expect(mocks.deliver).not.toHaveBeenCalled()
+    const audit = mocks.inserts.find((i) => i.table === "audit_log")!.row
+    expect(audit.changes).toMatchObject({ action: "resend_tickets", summary: "Tried to resend tickets", reason })
+  })
+
   it("says plainly when nothing could be sent", async () => {
     mocks.deliver.mockResolvedValue(null)
     expect(await resendTicketsAction(IDLE_RESULT, form({ orderId: ORDER, reason: "Buyer never got the email" }))).toEqual({
@@ -185,6 +198,30 @@ describe("support actions", () => {
     expect(result.status).toBe("done")
     expect(mocks.updates).toContainEqual({ table: "orders", row: { buyer_email: "sample@example.com", email: "sample@example.com" } })
     expect(mocks.deliver).toHaveBeenCalledWith(ORDER, { force: true })
+  })
+
+  it("corrects the email without sending an inaccessible link when signing is unavailable", async () => {
+    mocks.ticketTokenConfigured.mockReturnValue(false)
+    mocks.rows.orders = { id: ORDER, org_id: null, buyer_email: "sampel@example.com", email: null }
+    const reason = "Buyer confirmed the checkout typo"
+    const result = await changeBuyerEmailAction(IDLE_RESULT, form({ orderId: ORDER, email: "sample@example.com", reason }))
+    expect(result).toMatchObject({ status: "done", message: expect.stringContaining("Email changed. No email was sent.") })
+    expect(mocks.deliver).not.toHaveBeenCalled()
+    expect(mocks.updates).toContainEqual({ table: "orders", row: { buyer_email: "sample@example.com", email: "sample@example.com" } })
+    expect(mocks.inserts.find((i) => i.table === "audit_log")?.row.changes).toMatchObject({ action: "change_buyer_email", reason })
+  })
+
+  it("does not revoke the existing code when a signed replacement cannot be sent", async () => {
+    mocks.ticketTokenConfigured.mockReturnValue(false)
+    mocks.rows.order_items = { id: ITEM, order_id: ORDER, ticket_code: "OLD1-OLD2-OLD3" }
+    const reason = "Buyer requested a replacement"
+    const result = await reissueTicketAction(IDLE_RESULT, form({ orderId: ORDER, orderItemId: ITEM, reason }))
+    expect(result).toMatchObject({ status: "error", message: expect.stringContaining("Ticket was not reissued.") })
+    expect(mocks.rpc).not.toHaveBeenCalled()
+    expect(mocks.deliver).not.toHaveBeenCalled()
+    expect(mocks.inserts.find((i) => i.table === "audit_log")?.row.changes).toMatchObject({
+      action: "reissue_ticket", summary: "Ticket reissue blocked; existing code unchanged", reason,
+    })
   })
 
   it("reissues only through the guarded function and explains refusals", async () => {
@@ -305,8 +342,50 @@ describe("phase 2: money and access", () => {
     mocks.initiateRefund.mockResolvedValue({ ok: true, refundId: REFUND, provider: "paystack", mode: "automatic", status: "processing" })
     const ok = await approveRefundAction(IDLE_RESULT, form({ refundId: REFUND, reason: "Event moved, buyer can't come" }))
     expect(ok).toMatchObject({ status: "done", message: expect.stringContaining("sent to paystack") })
-    expect(mocks.initiateRefund).toHaveBeenCalledWith(REFUND)
+    // Without the explicit release, the owner's approval never covers a shortfall (TICK-540).
+    expect(mocks.initiateRefund).toHaveBeenCalledWith(REFUND, { ownerReleaseBy: null })
     expect(mocks.inserts.find((i) => i.table === "audit_log")!.row.changes).toMatchObject({ action: "approve_refund", order_id: ORDER })
+  })
+
+  it("TICK-540: holds a refund the promoter's funds don't cover unless the owner releases it", async () => {
+    const REFUND = "44444444-4444-4444-8444-444444444444"
+    const { RefundFundingShortfallError, parseRefundFundingCheck } = await import("@/lib/payments/refund-funding")
+    mocks.context.role = "super_admin"
+    mocks.rows.refunds = { id: REFUND, status: "requested", amount_cents: 10000, currency: "SZL", payments: { order_id: ORDER, orders: { org_id: null } } }
+    const shortfall = parseRefundFundingCheck({
+      ok: false, refund_id: REFUND, currency: "SZL", refund_amount_cents: 10000, covered_cents: 9500, shortfall_cents: 500,
+    })
+
+    mocks.initiateRefund.mockRejectedValueOnce(new RefundFundingShortfallError(shortfall))
+    const held = await approveRefundAction(IDLE_RESULT, form({ refundId: REFUND, reason: "Event cancelled by promoter" }))
+    expect(held).toMatchObject({ status: "error", message: expect.stringContaining("SZL 5.00") })
+    expect(held).toMatchObject({ message: expect.stringContaining("Release despite shortfall") })
+
+    mocks.initiateRefund.mockResolvedValueOnce({
+      ok: true, refundId: REFUND, provider: "paystack", mode: "automatic", status: "processing",
+      funding: { ...shortfall, ok: true, ownerReleased: true },
+    })
+    const released = await approveRefundAction(
+      IDLE_RESULT,
+      form({ refundId: REFUND, reason: "Event cancelled by promoter", releaseShortfall: "1" }),
+    )
+    expect(released).toMatchObject({ status: "done", message: expect.stringContaining("logged in Payout holds") })
+    expect(mocks.initiateRefund).toHaveBeenLastCalledWith(REFUND, { ownerReleaseBy: mocks.context.user.id })
+  })
+
+  it("TICK-540: tells the owner when a full refund leaves the promoter owing the Ticketiv fee", async () => {
+    const REFUND = "44444444-4444-4444-8444-444444444445"
+    const { parseRefundFundingCheck } = await import("@/lib/payments/refund-funding")
+    mocks.context.role = "super_admin"
+    mocks.rows.refunds = { id: REFUND, status: "requested", amount_cents: 10000, currency: "SZL", payments: { order_id: ORDER, orders: { org_id: null } } }
+    mocks.initiateRefund.mockResolvedValueOnce({
+      ok: true, refundId: REFUND, provider: "paystack", mode: "automatic", status: "processing",
+      funding: parseRefundFundingCheck({
+        ok: true, refund_id: REFUND, currency: "SZL", refund_amount_cents: 10000, covered_cents: 9500, fee_gap_cents: 500,
+      }),
+    })
+    const done = await approveRefundAction(IDLE_RESULT, form({ refundId: REFUND, reason: "Event cancelled by promoter" }))
+    expect(done).toMatchObject({ status: "done", message: expect.stringContaining("SZL 5.00 Ticketiv fee on it is recorded as owed by the promoter") })
   })
 
   it("keeps pausing sales to event ops and the owner, with a reason", async () => {

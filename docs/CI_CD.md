@@ -48,7 +48,11 @@ Repository variables: `UAT_SUPABASE_PUBLIC_KEY`, `UAT_SCHEMA_FINGERPRINT`, `CICD
 
 Production variables: `SUPABASE_PUBLIC_KEY`, `SCHEMA_FINGERPRINT`, optional `SENTRY_DSN`. Public API keys are client credentials, not service-role secrets.
 
-Both releases compare the committed migration fingerprint with the administrator-verified environment fingerprint. Generate it with `node scripts/ci/schema-fingerprint.mjs`. A mismatch blocks deployment. The app pipeline never applies arbitrary SQL automatically.
+Both releases compare the committed migration fingerprint (`node scripts/ci/schema-fingerprint.mjs`) with a verified environment fingerprint. A mismatch blocks deployment. GitHub runners never receive database credentials and never apply SQL.
+
+**UAT applies merged migrations automatically.** On VM1, `ticketiv-uat-migrator.timer` checks `uat` every minute. It applies each new file in `supabase/migrations/` to the UAT database as `postgres`, one transaction per file together with its row in `uat_ops.migration_ledger`, after a `pg_dump` backup. It then posts the commit status `ticketiv-uat/db-migrations` with the verified fingerprint, and the UAT build gate waits up to 20 minutes for that status. The migrator refuses, and emails the owner, when an applied migration is edited, renamed or deleted; when a new file sorts before the newest applied one; or when a new file touches pg_cron or pg_net, names production hosts or the production project, or uses explicit BEGIN/COMMIT, CONCURRENTLY, role switching, ALTER SYSTEM, COPY PROGRAM or VACUUM. Those need a manual UAT apply recorded in the ledger (runbook: `/srv/eljaymedia/ops/ticketiv-uat-migrator/README.md`). `UAT_SCHEMA_FINGERPRINT` is now only a manual override for a commit the migrator has not processed.
+
+Keep migrations forward-only: never edit a migration after it reaches `uat`; add a new one.
 
 For schema changes: review migrations, create and verify a recovery point, apply and test them in UAT, then perform an explicit production database rollout and update that environment's fingerprint only after verifying the result. Use backward-compatible expand/contract changes so application rollback remains possible. Image rollback does not reverse database migrations.
 

@@ -271,9 +271,11 @@ export function MyTickets({
     };
   }, [router]);
 
-  const filteredUpcoming = searchQuery.trim()
-    ? _upcoming.filter((t) => t.title.toLowerCase().includes(searchQuery.toLowerCase()))
-    : _upcoming;
+  // Search applies to whichever tab is open: Upcoming (featured included) and Past.
+  const query = searchQuery.trim().toLowerCase();
+  const matchesQuery = (title: string) => !query || title.toLowerCase().includes(query);
+  const filteredUpcoming = _upcoming.filter((t) => matchesQuery(t.title));
+  const featuredMatches = Boolean(_featured && matchesQuery(_featured.eventTitle));
 
   // The featured ticket represents its whole order. Remove its siblings from
   // the remaining list so one purchase produces one card, while every
@@ -285,7 +287,8 @@ export function MyTickets({
   const groupedUpcoming = groupTicketsByOrder(
     filteredUpcoming.filter((ticket) => ticket.orderId !== _featured?.orderId),
   );
-  const groupedPast = groupTicketsByOrder(_past);
+  const groupedPast = groupTicketsByOrder(_past.filter((t) => matchesQuery(t.title)));
+  const noUpcomingMatches = Boolean(query) && !featuredMatches && groupedUpcoming.length === 0;
 
   function handleShareFeatured() {
     const url = typeof window !== "undefined" ? window.location.href : "";
@@ -363,13 +366,14 @@ export function MyTickets({
         >
           <Icon name="search" size={20} />
         </button>
-        <button
+        <Link
+          href="/tickets/print"
           aria-label="Download all tickets"
-          onClick={() => window.print()}
+          title="Print or save all tickets as PDF"
           className="inline-flex h-9 w-9 items-center justify-center rounded-full hover:bg-line/60"
         >
           <Icon name="download" size={20} />
-        </button>
+        </Link>
       </header>
 
       {searchOpen && (
@@ -419,8 +423,15 @@ export function MyTickets({
 
       {seg === "upcoming" && hasUpcoming && (
         <>
+          {noUpcomingMatches && (
+            <EmptyState
+              icon="search"
+              title="No matching tickets"
+              subtitle={`Nothing upcoming matches “${searchQuery.trim()}”.`}
+            />
+          )}
           {/* Featured ticket card */}
-          {_featured && (
+          {_featured && featuredMatches && (
           <section className="px-5 pb-4">
             <Card className="overflow-hidden border-accent">
               <div
@@ -636,11 +647,19 @@ export function MyTickets({
 
       {seg === "past" && (
         groupedPast.length === 0 ? (
-          <EmptyState
-            icon="ticket"
-            title="No past tickets"
-            subtitle="Events you've attended will show up here once they're done."
-          />
+          query ? (
+            <EmptyState
+              icon="search"
+              title="No matching tickets"
+              subtitle={`No past tickets match “${searchQuery.trim()}”.`}
+            />
+          ) : (
+            <EmptyState
+              icon="ticket"
+              title="No past tickets"
+              subtitle="Events you've attended will show up here once they're done."
+            />
+          )
         ) : (
           <ul className="flex flex-col gap-2 px-5">
             {groupedPast.map((group) => (

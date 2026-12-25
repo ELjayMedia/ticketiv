@@ -140,15 +140,26 @@ function OrderRow({ order }: { order: OrderListItem }) {
           <span className="font-mono text-[11px] text-ink-4">{orderedDate}</span>
         </div>
 
-        {order.status === "paid" && order.ticket_count > 0 && (
+        <div className="mt-1 flex flex-wrap gap-x-4 gap-y-2">
           <Link
-            href="/tickets"
-            className="mt-1 inline-flex w-fit items-center gap-1 text-[11px] font-semibold text-accent"
+            href={`/orders/${encodeURIComponent(order.id)}/confirmation`}
+            className="inline-flex w-fit items-center gap-1 text-[12px] font-semibold text-accent"
           >
-            View tickets
+            {order.status === "pending" || order.status === "awaiting_payment"
+              ? "Check payment status"
+              : "Order details"}
             <Icon name="chevR" size={12} />
           </Link>
-        )}
+          {order.status === "paid" && order.ticket_count > 0 && (
+            <Link
+              href={order.event_id ? `/tickets/event/${encodeURIComponent(order.event_id)}` : "/tickets"}
+              className="inline-flex w-fit items-center gap-1 text-[12px] font-semibold text-accent"
+            >
+              View tickets
+              <Icon name="chevR" size={12} />
+            </Link>
+          )}
+        </div>
       </div>
     </Card>
   );

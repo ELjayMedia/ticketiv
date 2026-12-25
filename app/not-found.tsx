@@ -1,16 +1,11 @@
 import Link from "next/link";
 import { Button } from "@/components/quiet/ui/button";
 import { Icon } from "@/components/quiet/ui/icon";
-import { getCurrentUserProfile } from "@/lib/auth";
-import { BrandLockup } from "@/components/brand/brand-mark"
+import { BrandLockup } from "@/components/brand/brand-mark";
 
-export default async function NotFound() {
-  const userSession = await getCurrentUserProfile();
-  const isAuthenticated = !!userSession?.profile;
-
-  const dashboardLink = "/app/tickets";
-  const dashboardLabel = "View my tickets";
-
+// Next renders this boundary even for valid, cached event pages. Keep it
+// independent of the viewer and let /tickets handle sign-in on navigation.
+export default function NotFound() {
   return (
     <div className="min-h-dvh flex flex-col bg-bg text-ink">
       <header className="border-b border-line bg-surface">
@@ -56,14 +51,12 @@ export default async function NotFound() {
               </Button>
             </Link>
 
-            {isAuthenticated && (
-              <Link href={dashboardLink}>
-                <Button variant="outline" size="md">
-                  <Icon name="ticket" size={14} />
-                  {dashboardLabel}
-                </Button>
-              </Link>
-            )}
+            <Link href="/tickets" prefetch={false}>
+              <Button variant="outline" size="md">
+                <Icon name="ticket" size={14} />
+                View my tickets
+              </Button>
+            </Link>
           </div>
 
           <p className="mt-8 text-[13px] text-ink-3">

@@ -14,6 +14,7 @@
 
 import { createClient } from "@supabase/supabase-js"
 import { assertIsolatedUatTarget } from "../lib/testing/uat-target.ts"
+import { withTransientRetry } from "../lib/testing/uat-retry.ts"
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL
 const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -30,7 +31,7 @@ const client = createClient(url, serviceKey, { auth: { persistSession: false } }
 
 // Seed UAT fixtures FIRST (this calls teardown internally)
 const fn = teardown ? "fn_teardown_uat_fixtures" : "fn_seed_uat_fixtures"
-const { data, error } = await client.rpc(fn)
+const { data, error } = await withTransientRetry(() => client.rpc(fn), { label: fn })
 
 if (error) {
   console.error(`${fn} failed: ${error.message}`)
@@ -59,9 +60,8 @@ if (!teardown) {
 
 // Seed public discovery event AFTER UAT fixtures so it survives teardown
 // (the UAT teardown deletes the shared fixture organization and venue).
-const { data: publicData, error: pubErr } = await client.rpc(
-  teardown ? "fn_teardown_public_discovery_event" : "fn_seed_public_discovery_event",
-)
+const publicFn = teardown ? "fn_teardown_public_discovery_event" : "fn_seed_public_discovery_event"
+const { data: publicData, error: pubErr } = await withTransientRetry(() => client.rpc(publicFn), { label: publicFn })
 if (pubErr) {
   console.error(`Public discovery event ${teardown ? "teardown" : "seed"} failed: ${pubErr.message}`)
   process.exit(1)

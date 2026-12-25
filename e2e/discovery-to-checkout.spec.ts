@@ -29,6 +29,15 @@ test("discover page renders event cards", async ({ page }) => {
   await expect(page).toHaveTitle(/Discover|Ticketiv/i)
 })
 
+test("missing event links render the recovery page and keep tickets protected", async ({ page }) => {
+  const response = await page.goto("/events/uat-missing-event-" + crypto.randomUUID())
+  // Next can send 200 if the shell streamed before the event lookup finished.
+  expect([200, 404]).toContain(response?.status())
+  await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible()
+  await page.getByRole("link", { name: "View my tickets" }).click()
+  await expect(page).toHaveURL(/\/login\?from=%2Ftickets/i)
+})
+
 test("an event card leads to an event detail page", async ({ page }) => {
   test.setTimeout(100_000)
   test.skip(
@@ -86,8 +95,9 @@ test.describe("seeded guest checkout → hosted payment handoff", () => {
     `Requires seeded UAT env: ${missing.join(", ")}.`,
   )
 
-  test("creates checkout state and initializes the payment provider", async ({ page }) => {
-    // Event page → picker → seat hold → checkout → provider initialization is
+  test("opens Paystack hosted checkout for a paid ticket", async ({ page }, testInfo) => {
+    const mobile = testInfo.project.name.startsWith("mobile-")
+    // Event page → selection → seat hold → checkout → provider initialization is
     // several server round trips against the seeded UAT project.
     test.setTimeout(180_000)
     expect(missing, "Seeded checkout environment must be complete.").toEqual([])
@@ -96,12 +106,15 @@ test.describe("seeded guest checkout → hosted payment handoff", () => {
     const buyerEmail = process.env.E2E_TEST_BUYER_EMAIL!
 
     const checkoutCta = page.getByRole("button", { name: /continue|get tickets/i }).last()
+    const picker = mobile
+      ? page.getByRole("region", { name: "Tickets", exact: true })
+      : page.getByRole("dialog", { name: "Tickets" })
     if (STRICT_E2E) {
       await expect
         .poll(
           async () => {
             await page.goto(`/events/${encodeURIComponent(eventSlug)}?uat_refresh=${Date.now()}`)
-            return checkoutCta.count()
+            return mobile ? picker.count() : checkoutCta.count()
           },
           {
             timeout: 80_000,
@@ -114,18 +127,24 @@ test.describe("seeded guest checkout → hosted payment handoff", () => {
       await page.goto(`/events/${encodeURIComponent(eventSlug)}`)
     }
     await expect(page.locator("h1").first()).toHaveText(/\S/)
-    await expect(checkoutCta).toBeEnabled()
-    await checkoutCta.click()
+    if (mobile) {
+      // Scroll the section rather than requiring the sticky jump button to
+      // remain visible after the region is already in view.
+      await picker.scrollIntoViewIfNeeded()
+      await expect(page.getByRole("dialog", { name: "Tickets" })).toHaveCount(0)
+    } else {
+      await expect(checkoutCta).toBeEnabled()
+      await checkoutCta.click()
+    }
 
-    // Since the multi-type ticket picker (cacbb36), the event CTA opens a
-    // "Tickets" dialog: choose one ticket of the first type on sale, then
-    // "Check out", which creates the seat hold and opens checkout.
-    const picker = page.getByRole("dialog", { name: "Tickets" })
+    // Both presentations submit the same serialized cart and create the hold.
     await expect(picker).toBeVisible()
-    const addTicket = picker.getByRole("button", { name: "Increase" }).and(page.locator(":enabled")).first()
-    await expect(addTicket).toBeVisible()
-    await addTicket.click()
-    const pickerCheckout = picker.getByRole("button", { name: /check out/i })
+    const quantityButtons = picker.getByRole("button", { name: "Increase" })
+    await expect(quantityButtons.first()).toBeVisible()
+    const pickerCheckout = picker.getByRole("button", { name: "Check out", exact: true })
+    if (!await pickerCheckout.isVisible()) {
+      await quantityButtons.and(page.locator(":enabled")).first().click()
+    }
     await expect(pickerCheckout).toBeEnabled()
     await pickerCheckout.click()
     await page.waitForURL(/\/events\/[^/]+\/checkout/)
@@ -155,24 +174,28 @@ test.describe("seeded guest checkout → hosted payment handoff", () => {
     await expect(paymentCta).toBeEnabled({ timeout: 10_000 })
     await paymentCta.click()
 
-    // startCheckoutAction either redirects (provider checkout or free-order
-    // confirmation) or shows its error in an alert. Report that error instead
-    // of a bare URL timeout, so a CI failure names the server-side cause.
-    const handoff = /checkout\.paystack\.com|\/orders\/[^/]+\/confirmation/
+    // This fixture is paid. A Ticketiv confirmation is not evidence that
+    // Paystack initialized; require the actual HTTPS hosted checkout.
     let outcome = "waiting"
     await expect
       .poll(
         async () => {
-          if (handoff.test(page.url())) return (outcome = "redirected")
+          const current = new URL(page.url())
+          if (current.origin === "https://checkout.paystack.com") {
+            return (outcome = "Paystack hosted checkout")
+          }
+          if (/^\/orders\/[^/]+\/confirmation\/?$/.test(current.pathname)) {
+            return (outcome = "Ticketiv confirmation without a Paystack handoff")
+          }
           // Ignore Next.js's route announcer: it is also role="alert" and
           // reads the page title ("Checkout · Ticketiv").
           const alert = page.locator('[role="alert"]:visible:not(#__next-route-announcer__)').first()
           if (await alert.count()) return (outcome = `checkout error: ${(await alert.innerText()).trim()}`)
           return (outcome = "waiting")
         },
-        { timeout: 25_000, message: "payment handoff should redirect or show a checkout error" },
+        { timeout: 25_000, message: "checkout should reach Paystack or surface a checkout error" },
       )
       .not.toBe("waiting")
-    expect(outcome, "payment handoff must reach the provider without a checkout error").toBe("redirected")
+    expect(outcome, "a paid checkout must reach Paystack").toBe("Paystack hosted checkout")
   })
 })

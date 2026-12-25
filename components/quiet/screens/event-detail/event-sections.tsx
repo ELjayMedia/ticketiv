@@ -14,6 +14,7 @@ import { splitSponsors, type PublicSponsor } from "@/lib/sponsors";
 import { artistHref } from "@/lib/events/artist-tour-dates";
 import type { MobileEventData } from "./mobile-event";
 import type { useFollows } from "./use-follows";
+import { FanRefundRules } from "@/components/quiet/refund/fan-refund-rules";
 
 type Follows = ReturnType<typeof useFollows>;
 
@@ -134,6 +135,10 @@ export function FaqSection({ event, headingClass }: { event: MobileEventData; he
   return (
     <section aria-labelledby="event-faq">
       <h2 id="event-faq" className={headingClass}>FAQs</h2>
+      <div className="mt-3 rounded-[var(--radius-lg)] border border-line bg-surface px-4 py-3">
+        <div className="font-mono text-[11px] uppercase tracking-wider text-ink-3">If plans change</div>
+        <FanRefundRules className="mt-2" />
+      </div>
       <div className="mt-3 flex flex-col divide-y divide-line rounded-[var(--radius-lg)] border border-line bg-surface">
         {answers.map(({ q, a }) => (
           <details key={q} className="group px-4 py-3">

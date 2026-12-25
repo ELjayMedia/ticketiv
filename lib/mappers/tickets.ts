@@ -189,6 +189,7 @@ export function mapTicketView(
   } = {},
 ): TicketViewProp {
   const start = row.event_starts_at ? new Date(row.event_starts_at) : null;
+  const displayStart = row.admission_starts_at ? new Date(row.admission_starts_at) : start;
   const status = ticketDisplayStatus(row);
   const valid = status === "issued";
 
@@ -227,8 +228,8 @@ export function mapTicketView(
     totalInOrder: opts.totalInOrder ?? 1,
     eventTitle: row.event_title,
     eventPhoto: row.cover_image_url ?? PHOTOS.dj_set,
-    dateLabel: start ? formatEventDate(start) : "Date TBA",
-    timeLabel: start ? formatTimeRange(start) : "",
+    dateLabel: displayStart ? formatEventDate(displayStart) : "Date TBA",
+    timeLabel: displayStart ? formatTimeRange(displayStart) : "",
     holderName: opts.holderName?.trim() ?? "",
     typeLabel: row.ticket_type_name ?? "General",
     venueName: row.venue_name ?? "Venue TBA",
@@ -240,6 +241,23 @@ export function mapTicketView(
     offlineExpiresAt: opts.offlineExpiresAt ?? new Date(Date.now() + 7 * DAY_MS).toISOString(),
     refundCta,
   };
+}
+
+/**
+ * Tickets for "Download all" (/tickets/print): valid for entry and not yet
+ * past, soonest first. Used, transferred, refunded and revoked tickets have
+ * no QR to print.
+ */
+export function printableTicketRows(rows: MyTicketsView[], nowMs: number = Date.now()): MyTicketsView[] {
+  const startOf = (row: MyTicketsView) => row.admission_starts_at ?? row.event_starts_at;
+  return rows
+    .filter((row) => isTicketValidForEntry(row))
+    .filter((row) => !isEventPast({ eventStartsAt: row.event_starts_at, eventEndsAt: row.event_ends_at, nowMs }))
+    .sort((a, b) => {
+      const at = startOf(a) ? new Date(startOf(a)!).getTime() : Number.MAX_SAFE_INTEGER;
+      const bt = startOf(b) ? new Date(startOf(b)!).getTime() : Number.MAX_SAFE_INTEGER;
+      return at - bt;
+    });
 }
 
 export function mapMyTickets(rows: MyTicketsView[]): MyTicketsProps {
