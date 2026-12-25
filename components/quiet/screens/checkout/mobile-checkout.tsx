@@ -6,6 +6,7 @@ import { Icon } from "@/components/quiet/ui/icon";
 import { Card } from "@/components/quiet/ui/card";
 import { Photo } from "@/components/quiet/ui/primitives";
 import { RadioCard } from "@/components/quiet/ui/form";
+import { SupportChatLink } from "@/components/quiet/screens/support/support-chat-link";
 import { Modal, ModalContent, ModalFooter } from "@/components/quiet/ui/modal";
 import { useRouter } from "next/navigation";
 import { formatPrice, formatHoldTimer } from "@/lib/format";
@@ -346,9 +347,9 @@ export function MobileCheckout({
                 Buyer guarantee
               </button>
               <span className="text-ink-3">·</span>
-              <Link href="/support" className="text-[12px] font-semibold text-accent">
-                Contact support
-              </Link>
+              <SupportChatLink source="ticketiv_checkout" className="text-[12px] font-semibold text-accent">
+                Need help?
+              </SupportChatLink>
             </div>
           </Card>
         </section>

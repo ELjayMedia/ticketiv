@@ -6,6 +6,7 @@ import { Icon } from "@/components/quiet/ui/icon";
 import { Card } from "@/components/quiet/ui/card";
 import { Photo, Divider } from "@/components/quiet/ui/primitives";
 import { Button } from "@/components/quiet/ui/button";
+import { SupportChatLink } from "@/components/quiet/screens/support/support-chat-link";
 import { Stepper } from "@/components/quiet/ui/form";
 import { useRouter } from "next/navigation";
 import { formatPrice, formatHoldTimer } from "@/lib/format";
@@ -369,12 +370,12 @@ export function DesktopCheckout({
               >
                 Buyer guarantee <Icon name="chevR" size={10} />
               </button>
-              <Link
-                href="/support"
+              <SupportChatLink
+                source="ticketiv_checkout"
                 className="inline-flex items-center gap-1 text-[11px] font-semibold text-accent"
               >
                 Need help? <Icon name="chevR" size={10} />
-              </Link>
+              </SupportChatLink>
               <Link
                 href="/refund-policy"
                 className="inline-flex items-center gap-1 text-[11px] font-semibold text-accent"

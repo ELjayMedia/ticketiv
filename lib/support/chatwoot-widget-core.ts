@@ -28,3 +28,11 @@ export function chatwootWidgetConfig(
 export function chatwootSdkUrl(config: Pick<ChatwootWidgetConfig, "baseUrl">): string {
   return `${config.baseUrl}/packs/js/sdk.js`
 }
+
+/** The website inbox built into this release; null hides every chat entry point. */
+export function supportChatConfig(): ChatwootWidgetConfig | null {
+  return chatwootWidgetConfig(
+    process.env.NEXT_PUBLIC_CHATWOOT_BASE_URL,
+    process.env.NEXT_PUBLIC_CHATWOOT_WEBSITE_TOKEN,
+  )
+}

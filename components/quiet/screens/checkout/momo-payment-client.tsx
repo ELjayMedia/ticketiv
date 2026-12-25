@@ -4,6 +4,7 @@ import * as React from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 
+import { SupportChatLink } from "@/components/quiet/screens/support/support-chat-link"
 import { trackBuyerFunnel } from "@/components/analytics/buyer-funnel"
 import { formatPrice } from "@/lib/format"
 
@@ -212,9 +213,9 @@ export function MomoPaymentClient({
         </button>
 
         <div className="mt-4 flex items-center justify-between text-[12px]">
-          <Link href="/support" className="font-semibold text-accent hover:underline">
+          <SupportChatLink source="ticketiv_momo_payment" className="font-semibold text-accent hover:underline">
             Need help?
-          </Link>
+          </SupportChatLink>
           <Link href="/browse" className="text-ink-3 hover:text-ink">
             Cancel
           </Link>
