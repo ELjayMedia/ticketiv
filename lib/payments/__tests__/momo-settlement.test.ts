@@ -87,4 +87,17 @@ describe("settleMomoCollection", () => {
     await expect(settleMomoCollection({ orderId: "order-1", referenceId: "ref-1", via: "callback" })).resolves.toBe("FAILED")
     expect(state.fail).toHaveBeenCalledWith("order-1", "momo", "ref-1")
   })
+
+  it("reports SOLD_OUT when the show filled up before the money arrived (TICK-546)", async () => {
+    state.complete.mockResolvedValue({ heldForRefund: true, issuedItemCount: 0, alreadyCompleted: false })
+    await expect(settleMomoCollection({ orderId: "order-1", referenceId: "ref-1", via: "poll" })).resolves.toBe("SOLD_OUT")
+    expect(state.complete).toHaveBeenCalledTimes(1)
+  })
+
+  it("keeps answering SOLD_OUT for a payment already held for refund", async () => {
+    state.attempt = { ...state.attempt, status: "succeeded" }
+    state.order = { ...state.order, status: "failed" }
+    await expect(settleMomoCollection({ orderId: "order-1", referenceId: "ref-1", via: "callback" })).resolves.toBe("SOLD_OUT")
+    expect(state.complete).not.toHaveBeenCalled()
+  })
 })

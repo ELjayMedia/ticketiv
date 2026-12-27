@@ -7,7 +7,12 @@ import { getMomoCollection } from "@/lib/payments/momo"
 import { evaluateMomoCollection, evaluateMomoOutcome, momoAmountToCents } from "@/lib/payments/momo-status"
 import { createAdminClient } from "@/lib/supabase/admin"
 
-export type MomoSettlementResult = "SUCCESSFUL" | "FAILED" | "PENDING" | "REVIEW"
+/**
+ * SOLD_OUT: MoMo collected the money, but the checkout hold had run out and
+ * the show had no room left, so no ticket was issued and the payment is held
+ * for a refund (TICK-546).
+ */
+export type MomoSettlementResult = "SUCCESSFUL" | "FAILED" | "PENDING" | "REVIEW" | "SOLD_OUT"
 
 /**
  * Settle one MoMo request-to-pay. Shared by the MTN callback and the buyer's
@@ -48,7 +53,9 @@ export async function settleMomoCollection(input: {
   if (orderError) throw new Error("Unable to load order for MoMo settlement")
   if (!order) throw new Error("Order not found for MoMo settlement")
 
-  if (attempt.status === "succeeded" || order.status === "paid") return "SUCCESSFUL"
+  if (order.status === "paid") return "SUCCESSFUL"
+  // Settled, but the order was closed: the payment is held for refund.
+  if (attempt.status === "succeeded") return "SOLD_OUT"
   if (attempt.status === "failed") return "FAILED"
 
   const collection = await getMomoCollection(input.referenceId)
@@ -101,7 +108,7 @@ export async function settleMomoCollection(input: {
   }
 
   try {
-    await completeVerifiedPayment({
+    const completion = await completeVerifiedPayment({
       orderId: order.id,
       provider: "momo",
       extPaymentId: input.referenceId,
@@ -114,6 +121,7 @@ export async function settleMomoCollection(input: {
         financialTransactionId: collection.financialTransactionId,
       },
     })
+    if (completion?.heldForRefund) return "SOLD_OUT"
   } catch (error) {
     // A concurrent poll or callback may have completed the order first.
     const { data: latest } = await admin
