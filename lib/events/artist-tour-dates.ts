@@ -28,6 +28,8 @@ export interface ArtistTourDate {
   tz?: string
   display_order: number
   lifecycle: EventLifecycleState
+  /** TICK-563: a date the artist listed themselves, sold on another site. */
+  external?: { url: string; host: string }
 }
 
 function ms(value?: string | null): number {
