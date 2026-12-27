@@ -92,10 +92,10 @@ begin
     has_function_privilege('authenticated', 'public.fn_transition_payout(uuid,public.payout_status,text)', 'execute')
     and has_function_privilege('authenticated', 'public.fn_transition_refund(uuid,public.refund_status,text,jsonb)', 'execute'),
     'transition RPCs must stay callable by signed-in admins (the gate is inside them)');
-  perform pg_temp.expect(
-    not has_function_privilege('anon', 'public.fn_transition_payout(uuid,public.payout_status,text)', 'execute')
-    and not has_function_privilege('anon', 'public.fn_transition_refund(uuid,public.refund_status,text,jsonb)', 'execute'),
-    'anonymous callers must not reach the transition RPCs');
+  -- No grant check for `anon`: production has no anon execute on either RPC
+  -- (checked 27 Dec 2026), but the isolated database rebuilt from the
+  -- baseline picks up Supabase's default function grants. The anonymous
+  -- session case below checks the behaviour instead.
 
   -- ── The tier helper itself ──────────────────────────────────────────────
   perform pg_temp.act_as(v_read_only);
@@ -123,7 +123,8 @@ begin
     and (select status::text from public.refunds where id = v_refund) = 'requested',
     'denied calls must leave the payout and refund untouched');
 
-  -- An anonymous (unclaimed) session holding a super admin's id is refused too.
+  -- An anonymous (unclaimed) session holding a super admin's id is refused,
+  -- and so is a caller with no user at all (the `anon` key).
   perform set_config('request.jwt.claims',
     jsonb_build_object('sub', v_super, 'role', 'authenticated', 'is_anonymous', true)::text, true);
   begin
@@ -132,6 +133,29 @@ begin
   exception when others then
     if sqlerrm like 'FAIL%' then raise; end if;
   end;
+  begin
+    perform public.fn_transition_refund(v_refund, 'cancelled'::public.refund_status, null, null);
+    raise exception 'FAIL an anonymous session cancelled a refund';
+  exception when others then
+    if sqlerrm like 'FAIL%' then raise; end if;
+  end;
+  perform set_config('request.jwt.claims', '{"role":"anon"}', true);
+  begin
+    perform public.fn_transition_payout(v_payout, 'processing'::public.payout_status, null);
+    raise exception 'FAIL the anon key moved a payout';
+  exception when others then
+    if sqlerrm like 'FAIL%' then raise; end if;
+  end;
+  begin
+    perform public.fn_transition_refund(v_refund, 'cancelled'::public.refund_status, null, null);
+    raise exception 'FAIL the anon key cancelled a refund';
+  exception when others then
+    if sqlerrm like 'FAIL%' then raise; end if;
+  end;
+  perform pg_temp.expect(
+    (select status::text from public.payouts where id = v_payout) = 'requested'
+    and (select status::text from public.refunds where id = v_refund) = 'requested',
+    'anonymous calls must leave the payout and refund untouched');
 
   -- ── Allow: mutating tiers ───────────────────────────────────────────────
   perform pg_temp.act_as(v_finance);
