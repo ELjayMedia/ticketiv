@@ -20,6 +20,7 @@ import { Button } from "@/components/quiet/ui/button";
 import { CheckInCelebration } from "@/components/tickets/check-in-celebration";
 import { useTicketCheckIns, type TicketCheckIn } from "@/lib/hooks/use-ticket-check-ins";
 import { groupTicketsByOrder } from "@/lib/tickets/group-tickets-by-order";
+import { RESALE_OFFERED } from "@/lib/resale-availability";
 
 /* ──────────────────────────────────────────────────────────────
  * Mobile /tickets · ticket ownership hub
@@ -493,13 +494,15 @@ export function MyTickets({
                       ? `Open ${featuredTicketCount} tickets`
                       : "Show QR"}
                   </a>
-                  <Link
-                    href={`/resale?ticketId=${encodeURIComponent(_featured.ticketId)}`}
-                    aria-label="List ticket"
-                    className="inline-flex h-9 w-9 items-center justify-center rounded-[var(--radius)] border border-line-2 hover:bg-bg"
-                  >
-                    <Icon name="ticket" size={14} />
-                  </Link>
+                  {RESALE_OFFERED && (
+                    <Link
+                      href={`/resale?ticketId=${encodeURIComponent(_featured.ticketId)}`}
+                      aria-label="List ticket"
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-[var(--radius)] border border-line-2 hover:bg-bg"
+                    >
+                      <Icon name="ticket" size={14} />
+                    </Link>
+                  )}
                   <button
                     aria-label="Share"
                     onClick={handleShareFeatured}
@@ -554,18 +557,20 @@ export function MyTickets({
                     </div>
                   </div>
                 )}
-                <Link
-                  href={`/resale?ticketId=${encodeURIComponent(_featured.ticketId)}`}
-                  className="mt-3 flex items-center justify-between rounded-[var(--radius)] border border-dashed border-line-2 px-3 py-2 text-left hover:bg-bg"
-                >
-                  <span className="flex flex-col">
-                    <span className="text-[12px] font-semibold">Can’t attend?</span>
-                    <span className="font-mono text-[10px] text-ink-3">
-                      Start a resale listing from this ticket.
+                {RESALE_OFFERED && (
+                  <Link
+                    href={`/resale?ticketId=${encodeURIComponent(_featured.ticketId)}`}
+                    className="mt-3 flex items-center justify-between rounded-[var(--radius)] border border-dashed border-line-2 px-3 py-2 text-left hover:bg-bg"
+                  >
+                    <span className="flex flex-col">
+                      <span className="text-[12px] font-semibold">Can’t attend?</span>
+                      <span className="font-mono text-[10px] text-ink-3">
+                        Start a resale listing from this ticket.
+                      </span>
                     </span>
-                  </span>
-                  <Icon name="chevR" size={14} className="text-ink-3" />
-                </Link>
+                    <Icon name="chevR" size={14} className="text-ink-3" />
+                  </Link>
+                )}
                 <RefundCta
                   orderId={_featured.orderId}
                   orderStatus={_featured.orderStatus}
@@ -872,13 +877,15 @@ function TicketOrderGroupCard({
                     >
                       <Icon name="arrowUR" size={14} />
                     </Link>
-                    <Link
-                      href={`/resale?ticketId=${encodeURIComponent(ticket.ticketId)}`}
-                      aria-label={`List ${lead.title}, ticket ${index + 1} for resale`}
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius)] border border-line-2 hover:bg-bg"
-                    >
-                      <Icon name="ticket" size={14} />
-                    </Link>
+                    {RESALE_OFFERED && (
+                      <Link
+                        href={`/resale?ticketId=${encodeURIComponent(ticket.ticketId)}`}
+                        aria-label={`List ${lead.title}, ticket ${index + 1} for resale`}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius)] border border-line-2 hover:bg-bg"
+                      >
+                        <Icon name="ticket" size={14} />
+                      </Link>
+                    )}
                   </div>
                 ) : (
                   <Icon name="chevR" size={16} className="shrink-0 text-ink-3" aria-hidden />

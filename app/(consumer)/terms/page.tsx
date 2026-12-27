@@ -1,6 +1,7 @@
 import Link from "next/link"
 
 import { Card } from "@/components/quiet/ui/card"
+import { RESALE_OFFERED } from "@/lib/resale-availability"
 
 export const metadata = { title: "Terms and conditions" }
 
@@ -8,7 +9,9 @@ const SECTIONS: { heading: string; body: string[] }[] = [
   {
     heading: "1. Using Ticketiv",
     body: [
-      "Ticketiv provides event discovery, ticketing, transfer, resale and check-in tools for buyers, organizers and event staff.",
+      RESALE_OFFERED
+        ? "Ticketiv provides event discovery, ticketing, transfer, resale and check-in tools for buyers, organizers and event staff."
+        : "Ticketiv provides event discovery, ticketing, transfer and check-in tools for buyers, organizers and event staff.",
       "You must provide accurate account and contact information, keep your login details secure and only use Ticketiv for lawful event activity.",
       "We may restrict access, cancel suspicious transactions or suspend accounts that abuse the platform, interfere with event operations or put other users at risk.",
     ],
@@ -30,10 +33,12 @@ const SECTIONS: { heading: string; body: string[] }[] = [
     ],
   },
   {
-    heading: "4. Transfers and resale",
+    heading: RESALE_OFFERED ? "4. Transfers and resale" : "4. Transfers",
     body: [
       "You may transfer eligible tickets through Ticketiv before entry, unless the organizer has disabled transfers or the ticket is no longer valid.",
-      "Resale may be limited by the organizer, local law, anti-fraud rules or event-specific conditions. Do not sell tickets outside approved Ticketiv flows if doing so misleads a buyer or bypasses safety controls.",
+      RESALE_OFFERED
+        ? "Resale may be limited by the organizer, local law, anti-fraud rules or event-specific conditions. Do not sell tickets outside approved Ticketiv flows if doing so misleads a buyer or bypasses safety controls."
+        : "Ticketiv does not offer ticket resale at present. Do not sell tickets outside Ticketiv if doing so misleads a buyer or bypasses safety controls.",
       "After a transfer is accepted, the recipient becomes responsible for the ticket and the previous holder may lose access to the QR code.",
     ],
   },

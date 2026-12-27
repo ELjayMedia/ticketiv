@@ -6,6 +6,7 @@ import { ShareButton, ShareRow } from "@/components/quiet/screens/profile/profil
 import { TapBandSection } from "@/components/quiet/screens/profile/tapband-section";
 import type { MyTapBandProfile } from "@/lib/data/attendee/tapband";
 import { getAppVersion } from "@/lib/app-version";
+import { RESALE_OFFERED } from "@/lib/resale-availability";
 
 interface ProfileScreenProps {
   user?: ProfileUser | null;
@@ -136,14 +137,18 @@ export function ProfileScreen({ user, appVersion, tapBand, orgContexts, adminCon
       accent: true,
       description: "Sold-out ticket requests and offer expiry",
     },
-    {
-      icon: "ticket",
-      label: "Resale",
-      value: "listings",
-      href: "/resale",
-      accent: true,
-      description: "Tickets listed by you or bought from another fan",
-    },
+    ...(RESALE_OFFERED
+      ? [
+          {
+            icon: "ticket",
+            label: "Resale",
+            value: "listings",
+            href: "/resale",
+            accent: true,
+            description: "Tickets listed by you or bought from another fan",
+          } satisfies SettingRow,
+        ]
+      : []),
     {
       icon: "fileText",
       label: "Orders",

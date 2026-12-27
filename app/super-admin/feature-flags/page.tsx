@@ -5,6 +5,7 @@ import { FeatureFlagCard, type FlagInfo } from "@/components/super-admin/Feature
 import { getFeatureFlagBoard } from "@/lib/data/admin/feature-flags"
 import { requireAdminRole } from "@/lib/super-admin/auth"
 import { ADMIN_ROLE_TIERS } from "@/lib/super-admin/permissions"
+import { RESALE_OFFERED } from "@/lib/resale-availability"
 
 export const metadata = { title: "Feature flags · Admin" }
 export const dynamic = "force-dynamic"
@@ -12,7 +13,12 @@ export const dynamic = "force-dynamic"
 /** What each flag controls in the app. Flags missing here show as "not checked yet". */
 const FLAG_INFO: Record<string, FlagInfo> = {
   pos_enabled: { label: "Box office (POS)", appliesTo: "the box-office sales screen organisers use at the door" },
-  resale_enabled: { label: "Ticket resale", appliesTo: "listing tickets for resale and buying resale tickets" },
+  resale_enabled: {
+    label: "Ticket resale",
+    appliesTo: RESALE_OFFERED
+      ? "listing tickets for resale and buying resale tickets"
+      : "nothing at the moment. Ticketiv doesn't offer resale for now, so resale stays off whatever this switch says. Bringing it back is a code change (RESALE_OFFERED)",
+  },
   waitlist_enabled: { label: "Waitlist", appliesTo: "joining a sold-out event's waitlist and checking out from a waitlist offer" },
   guestlist_enabled: { label: "Guestlist", appliesTo: null },
   notifications_enabled: { label: "Buyer notifications", appliesTo: null },

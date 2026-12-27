@@ -4,6 +4,7 @@ import { cache } from "react"
 
 import { createAdminClient } from "@/lib/supabase/admin"
 import { featureOpenFor, type FeatureExclusion, type FeatureScope } from "@/lib/feature-flags-core"
+import { RESALE_OFFERED } from "@/lib/resale-availability"
 
 export type { FeatureScope } from "@/lib/feature-flags-core"
 
@@ -87,6 +88,9 @@ const getEventOrgId = cache(async (eventId: string): Promise<string | null | und
 })
 
 export async function isFeatureEnabled(key: PlatformFeatureKey, scope: FeatureScope = {}): Promise<boolean> {
+  // Ticketiv offers no resale for now (lib/resale-availability.ts): the flag
+  // alone can't switch it back on.
+  if (key === "resale_enabled" && !RESALE_OFFERED) return false
   const flags = await getPlatformFeatureFlags()
   if (flags[key] !== true) return false
   if (!scope.orgId && !scope.eventId) return true

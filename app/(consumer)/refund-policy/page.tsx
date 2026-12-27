@@ -1,6 +1,7 @@
 import Link from "next/link"
 
 import { Card } from "@/components/quiet/ui/card"
+import { RESALE_OFFERED } from "@/lib/resale-availability"
 
 export const metadata = { title: "Refund policy" }
 
@@ -33,7 +34,9 @@ const SECTIONS: { heading: string; body: string[] }[] = [
     heading: "4. Buyer no-show or change of mind",
     body: [
       "If you do not attend an event, arrive too late for entry or change your mind after the refund window closes, the ticket is usually not refundable.",
-      "Where transfers or resale are enabled, you may use those tools before the event instead of requesting a refund.",
+      RESALE_OFFERED
+        ? "Where transfers or resale are enabled, you may use those tools before the event instead of requesting a refund."
+        : "Where transfers are enabled, you may transfer the ticket before the event instead of requesting a refund.",
       "No-show refunds are only available where the organizer policy, a support decision or applicable law requires it.",
     ],
   },
