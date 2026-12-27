@@ -9,6 +9,7 @@ interface ResaleCheckoutReviewProps {
   listing: PublicEventTicketListing | null;
   pendingOrderId?: string | null;
   pendingPaymentId?: string | null;
+  returnedFromPayment?: boolean;
   paymentStatus?: ResaleCheckoutPaymentStatus | null;
 }
 
@@ -31,7 +32,7 @@ function formatExpiry(iso: string | null): string | null {
   return `Listing expires in ${days}d`;
 }
 
-export function ResaleCheckoutReview({ listing, pendingOrderId, pendingPaymentId, paymentStatus }: ResaleCheckoutReviewProps) {
+export function ResaleCheckoutReview({ listing, pendingOrderId, pendingPaymentId, returnedFromPayment, paymentStatus }: ResaleCheckoutReviewProps) {
   if (!listing) {
     return (
       <div className="mx-auto max-w-[480px] md:max-w-none bg-bg pb-24">
@@ -47,7 +48,9 @@ export function ResaleCheckoutReview({ listing, pendingOrderId, pendingPaymentId
           <div className="text-label">Resale checkout</div>
           <h1 className="text-h1 mt-1">Listing unavailable</h1>
           <p className="mt-2 font-mono text-[12px] leading-relaxed text-ink-3">
-            This listing is no longer active or cannot be shown. Browse the event again to see available resale tickets.
+            {paymentStatus?.isSucceeded
+              ? "We received your payment, but this ticket has not reached your account yet. Contact support before paying again."
+              : "This listing is no longer active or cannot be shown. Browse the event again to see available resale tickets."}
           </p>
         </header>
         <section className="px-5">
@@ -96,7 +99,7 @@ export function ResaleCheckoutReview({ listing, pendingOrderId, pendingPaymentId
         <div className="text-label">Resale checkout</div>
         <h1 className="text-h1 mt-1">Review ticket</h1>
         <p className="mt-2 font-mono text-[12px] leading-relaxed text-ink-3">
-          Review the resale listing before the payment provider handoff and ticket transfer are connected.
+          Check the ticket and the price, then pay with Paystack.
         </p>
       </header>
 
@@ -135,19 +138,19 @@ export function ResaleCheckoutReview({ listing, pendingOrderId, pendingPaymentId
         </Card>
 
         <Card className="p-4">
-          <div className="text-label mb-3">How transfer will work</div>
+          <div className="text-label mb-3">What happens next</div>
           <div className="space-y-3 font-mono text-[11px] leading-relaxed text-ink-3">
             <div className="flex gap-2">
               <span className="font-semibold text-accent">1.</span>
-              <span>Create a pending resale checkout order.</span>
+              <span>You pay on Paystack’s secure page.</span>
             </div>
             <div className="flex gap-2">
               <span className="font-semibold text-accent">2.</span>
-              <span>Complete payment through the configured payment provider.</span>
+              <span>Paystack brings you back to Ticketiv.</span>
             </div>
             <div className="flex gap-2">
               <span className="font-semibold text-accent">3.</span>
-              <span>After payment succeeds, Ticketiv marks the listing sold and moves the ticket into the buyer’s My Tickets area.</span>
+              <span>The ticket moves into My Tickets with a new code. The seller’s code stops working.</span>
             </div>
           </div>
         </Card>
@@ -156,7 +159,7 @@ export function ResaleCheckoutReview({ listing, pendingOrderId, pendingPaymentId
           <div className="flex items-start gap-3">
             <Icon name="clock" size={16} className="mt-0.5 text-warning" />
             <p className="font-mono text-[11px] leading-relaxed text-warning">
-              This step creates the pending resale checkout only. Ticket ownership transfer remains blocked until a real payment is marked as succeeded.
+              The ticket is yours only after the payment succeeds.
             </p>
           </div>
         </Card>
@@ -172,6 +175,7 @@ export function ResaleCheckoutReview({ listing, pendingOrderId, pendingPaymentId
             listingId={listing.id}
             pendingOrderId={pendingOrderId}
             pendingPaymentId={pendingPaymentId}
+            returnedFromPayment={returnedFromPayment}
             paymentStatus={paymentStatus}
           />
         </div>

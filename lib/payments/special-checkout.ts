@@ -188,19 +188,26 @@ export async function completeSpecialCheckoutForBuyer(input: {
     return { ok: true, kind, orderId: order.id, result: completion.result }
   }
 
-  const reference = payment.ext_payment_id ?? (await findPendingAttemptReference(order.id))
-  if (!reference) return { ok: false, reason: "unverifiable" }
+  const references = payment.ext_payment_id ? [payment.ext_payment_id] : await findAttemptReferences(order.id)
+  if (references.length === 0) return { ok: false, reason: "unverifiable" }
 
-  const verified = await verifyPaystackTransaction(reference)
-  const decision = evaluateProviderVerification({
-    providerStatus: verified.status,
-    providerReference: verified.reference,
-    providerAmountCents: verified.amountCents,
-    providerCurrency: verified.currency,
-    expectedReference: reference,
-    expectedAmountCents: payment.amount_cents ?? order.total_cents,
-    expectedCurrency: payment.currency ?? order.currency,
-  })
+  // A buyer who went back and started again has several attempts, and may have
+  // paid on any of them.
+  let verified!: Awaited<ReturnType<typeof verifyPaystackTransaction>>
+  let decision: ReturnType<typeof evaluateProviderVerification> = "not_successful"
+  for (const reference of references) {
+    verified = await verifyPaystackTransaction(reference)
+    decision = evaluateProviderVerification({
+      providerStatus: verified.status,
+      providerReference: verified.reference,
+      providerAmountCents: verified.amountCents,
+      providerCurrency: verified.currency,
+      expectedReference: reference,
+      expectedAmountCents: payment.amount_cents ?? order.total_cents,
+      expectedCurrency: payment.currency ?? order.currency,
+    })
+    if (decision !== "not_successful") break
+  }
 
   if (decision === "not_successful") return { ok: false, reason: "not_successful" }
   if (decision !== "proceed") {
@@ -225,7 +232,8 @@ export async function completeSpecialCheckoutForBuyer(input: {
   return { ok: true, kind, orderId: order.id, result: completion.result }
 }
 
-async function findPendingAttemptReference(orderId: string) {
+/** Paystack references tried for this order, newest first. */
+async function findAttemptReferences(orderId: string): Promise<string[]> {
   const admin = createAdminClient()
   const { data, error } = await admin
     .from("payment_attempts")
@@ -234,9 +242,9 @@ async function findPendingAttemptReference(orderId: string) {
     .eq("provider", "paystack")
     .not("ext_ref", "is", null)
     .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle<{ ext_ref: string | null }>()
+    .limit(5)
+    .returns<{ ext_ref: string | null }[]>()
 
   if (error) throw new Error(`Unable to load payment attempt: ${error.message}`)
-  return data?.ext_ref ?? null
+  return (data ?? []).map((row) => row.ext_ref).filter((ref): ref is string => Boolean(ref))
 }

@@ -5,7 +5,7 @@ import * as Sentry from "@sentry/nextjs"
 
 import { APP_URL } from "@/lib/env"
 import { notifyPaymentFailed } from "@/lib/notifications"
-import { assertPaymentProviderAvailableForOrder } from "@/lib/payments/availability"
+import { assertPaymentProviderAvailableForEvent, assertPaymentProviderAvailableForOrder } from "@/lib/payments/availability"
 import { createDeltaPayHostedSession } from "@/lib/payments/deltapay"
 import {
   createPaymentChannelUnavailableError,
@@ -57,6 +57,12 @@ export interface CreatePaymentAttemptInput {
   returnUrl?: string | null
   /** Optional ISO country code to match against routing rules. */
   countryCode?: string | null
+  /**
+   * Resale and waitlist checkouts (TICK-465). Their `payments` row exists
+   * before the buyer pays and their order has no items until it is settled, so
+   * the caller supplies the payment to bind and the ticket type being bought.
+   */
+  special?: { paymentId: string; eventId: string; ticketTypeId: string }
 }
 
 /** Paystack references only allow alphanumerics plus `-`, `.` and `=`. */
@@ -297,7 +303,11 @@ export async function createPaymentAttempt(input: CreatePaymentAttemptInput) {
     allowedProviders,
   })
   assertProvider(provider)
-  await assertPaymentProviderAvailableForOrder(order.id, provider)
+  if (input.special) {
+    await assertPaymentProviderAvailableForEvent(input.special.eventId, provider, [input.special.ticketTypeId])
+  } else {
+    await assertPaymentProviderAvailableForOrder(order.id, provider)
+  }
   const { count, error: countError } = await supabase.from("payment_attempts").select("id", { count: "exact", head: true }).eq("order_id", order.id)
 
   if (countError) {
@@ -322,6 +332,7 @@ export async function createPaymentAttempt(input: CreatePaymentAttemptInput) {
     .from("payment_attempts")
     .insert({
       order_id: order.id,
+      payment_id: input.special?.paymentId ?? null,
       provider,
       attempt_no: attemptNo,
       status: "pending",
