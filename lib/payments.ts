@@ -11,6 +11,12 @@ import {
   createPaymentChannelUnavailableError,
   reportPaymentChannelUnavailable,
 } from "@/lib/payments/errors"
+import {
+  isHeldForRefund,
+  isSoldOutBeforePaymentError,
+  reportPaymentHeldForRefund,
+  SOLD_OUT_BEFORE_PAYMENT_MESSAGE,
+} from "@/lib/payments/held-for-refund"
 import { drainPaymentOutbox } from "@/lib/payments/outbox"
 import { assertPaystackCheckoutAmount } from "@/lib/payments/paystack-checkout-amount"
 import { getPaystackSettings, resolvePaystackKeyMode } from "@/lib/payments/paystack-config"
@@ -111,7 +117,10 @@ async function getCompletableOrder(orderId: string) {
   // `fn_complete_order_payment` is idempotent and can report an already-paid
   // order. Let duplicate verified callbacks reach that RPC instead of rejecting
   // them before the transaction can perform its duplicate check.
-  if (loaded.order.status !== "pending" && loaded.order.status !== "paid") {
+  // A "failed" order is let through too: fn_complete_order_payment answers a
+  // replay of a payment it already held for refund (TICK-546) and refuses
+  // anything else from that status itself.
+  if (loaded.order.status !== "pending" && loaded.order.status !== "paid" && loaded.order.status !== "failed") {
     throw new Error(`Order cannot accept payment completion from status: ${loaded.order.status}`)
   }
   return loaded
@@ -329,6 +338,7 @@ export async function createPaymentAttempt(input: CreatePaymentAttemptInput) {
 
   if (attemptError || !attempt) {
     console.error("Failed to create payment attempt", attemptError)
+    if (isSoldOutBeforePaymentError(attemptError)) throw new Error(SOLD_OUT_BEFORE_PAYMENT_MESSAGE)
     throw new Error("Unable to create payment attempt")
   }
 
@@ -379,11 +389,17 @@ export async function completeVerifiedPayment(input: CompleteVerifiedPaymentInpu
 
   await drainPaymentOutbox()
 
+  const heldForRefund = await isHeldForRefund(supabase, data.completed_order_id, data.issued_item_count)
+  if (heldForRefund && !data.already_completed) {
+    reportPaymentHeldForRefund({ orderId: data.completed_order_id, paymentId: data.completed_payment_id, provider: input.provider })
+  }
+
   return {
     paymentId: data.completed_payment_id,
     orderId: data.completed_order_id,
     alreadyCompleted: data.already_completed,
     issuedItemCount: data.issued_item_count,
+    heldForRefund,
   }
 }
 

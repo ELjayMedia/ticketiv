@@ -9,6 +9,7 @@ import { evaluatePaystackWebhookOutcome } from "@/lib/payments-math"
 import { getPaystackSettings } from "@/lib/payments/paystack-config"
 import { isPaystackRefundEvent } from "@/lib/payments/paystack-refund-core"
 import { handlePaystackRefundWebhook } from "@/lib/payments/paystack-refunds"
+import { isHeldForRefund, reportPaymentHeldForRefund } from "@/lib/payments/held-for-refund"
 import { drainPaymentOutbox } from "@/lib/payments/outbox"
 import { completeSpecialCheckoutFromWebhook } from "@/lib/payments/special-checkout"
 import { createAdminClient } from "@/lib/supabase/admin"
@@ -110,11 +111,18 @@ async function completePrimaryCheckout(order: WebhookOrder, reference: string, p
   // an entry left behind by an earlier failed send needs another attempt.
   await drainPaymentOutbox()
 
+  // TICK-546: the show sold out before this payment arrived; nothing issued.
+  const heldForRefund = await isHeldForRefund(admin, data.completed_order_id, data.issued_item_count)
+  if (heldForRefund && !data.already_completed) {
+    reportPaymentHeldForRefund({ orderId: data.completed_order_id, paymentId: data.completed_payment_id, provider: "paystack" })
+  }
+
   return {
     paymentId: data.completed_payment_id,
     orderId: data.completed_order_id,
     alreadyCompleted: data.already_completed,
     issuedItemCount: data.issued_item_count,
+    heldForRefund,
   }
 }
 

@@ -52,8 +52,12 @@ export async function GET(request: Request) {
     }
 
     // Already settled — short-circuit before hitting MoMo again.
-    if (attempt.status === "succeeded" || order.status === "paid") {
+    if (order.status === "paid") {
       return NextResponse.json({ status: "SUCCESSFUL" })
+    }
+    // MoMo collected the money but the show sold out first (TICK-546).
+    if (attempt.status === "succeeded") {
+      return NextResponse.json({ status: "SOLD_OUT" })
     }
     if (attempt.status === "failed") {
       return NextResponse.json({ status: "FAILED" })
