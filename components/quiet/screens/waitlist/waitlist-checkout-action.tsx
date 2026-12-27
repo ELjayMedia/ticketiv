@@ -62,13 +62,20 @@ export function WaitlistCheckoutAction({
             </button>
           </form>
         ) : (
-          <button
-            type="button"
-            disabled
-            className="inline-flex h-10 w-full items-center justify-center rounded-[var(--radius)] bg-surface-2 px-3 text-[12px] font-semibold text-ink-3"
-          >
-            Awaiting successful payment
-          </button>
+          // TICK-465: the buyer may be back from Paystack before its webhook
+          // lands. Checking runs the same server-side Paystack verification as
+          // completion, so nothing is completed unless Paystack confirms it.
+          <form action={completeAction}>
+            <input type="hidden" name="waitlistId" value={waitlistId} />
+            <input type="hidden" name="paymentId" value={pendingPaymentId} />
+            <button
+              type="submit"
+              disabled={completing}
+              className="inline-flex h-10 w-full items-center justify-center rounded-[var(--radius)] bg-surface-2 px-3 text-[12px] font-semibold text-ink-2 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {completing ? "Checking payment…" : "I've paid, check my payment"}
+            </button>
+          </form>
         )}
       </div>
     );
@@ -99,7 +106,7 @@ export function WaitlistCheckoutAction({
         disabled={creating}
         className="inline-flex h-10 w-full items-center justify-center rounded-[var(--radius)] bg-accent px-3 text-[12px] font-semibold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
       >
-        {creating ? "Creating checkout…" : "Create checkout"}
+        {creating ? "Opening Paystack…" : "Pay with card"}
       </button>
     </form>
   );

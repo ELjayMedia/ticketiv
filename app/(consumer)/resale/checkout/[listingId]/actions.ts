@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache"
 import { redirect } from "next/navigation"
 import { createServerSupabaseClient } from "@/lib/supabase-server"
-import { completeSpecialCheckoutForBuyer } from "@/lib/payments/special-checkout"
+import { APP_URL } from "@/lib/env"
+import { completeSpecialCheckoutForBuyer, startSpecialCheckoutPayment } from "@/lib/payments/special-checkout"
 import { assertFeatureEnabled, eventIdForResaleListing } from "@/lib/feature-flags"
 
 type CreateResaleCheckoutState = {
@@ -54,8 +55,29 @@ export async function createResaleCheckout(
     return { ok: false, message: "The resale checkout was created but did not return payment details. Please try again." }
   }
 
+  // TICK-465: send the buyer to Paystack for this order. They come back to
+  // the pending page, where the webhook (or their own check) completes it.
+  const pendingPath = `/resale/checkout/${encodeURIComponent(listingId)}?orderId=${encodeURIComponent(orderId)}&paymentId=${encodeURIComponent(paymentId)}&pending=1`
+  let checkoutUrl: string
+  try {
+    const started = await startSpecialCheckoutPayment({
+      paymentId,
+      buyerId: user.id,
+      expectedKind: "resale_checkout",
+      expectedSubjectId: listingId,
+      returnUrl: `${APP_URL}${pendingPath}`,
+    })
+    if (!started.ok) {
+      return { ok: false, message: "We could not start the payment for this resale checkout. Please try again." }
+    }
+    checkoutUrl = started.checkoutUrl
+  } catch (error) {
+    console.error("[resale-checkout] start payment:", error)
+    return { ok: false, message: "Card payment is not available for this resale checkout right now. Please try again in a moment." }
+  }
+
   revalidatePath(`/resale/checkout/${listingId}`)
-  redirect(`/resale/checkout/${listingId}?orderId=${encodeURIComponent(orderId)}&paymentId=${encodeURIComponent(paymentId)}&pending=1`)
+  redirect(checkoutUrl)
 }
 
 export async function completeResaleCheckout(

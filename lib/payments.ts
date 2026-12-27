@@ -5,7 +5,10 @@ import * as Sentry from "@sentry/nextjs"
 
 import { APP_URL } from "@/lib/env"
 import { notifyPaymentFailed } from "@/lib/notifications"
-import { assertPaymentProviderAvailableForOrder } from "@/lib/payments/availability"
+import {
+  assertPaymentProviderAvailableForEvent,
+  assertPaymentProviderAvailableForOrder,
+} from "@/lib/payments/availability"
 import { createDeltaPayHostedSession } from "@/lib/payments/deltapay"
 import {
   createPaymentChannelUnavailableError,
@@ -354,6 +357,76 @@ export async function createPaymentAttempt(input: CreatePaymentAttemptInput) {
       checkoutUrl,
       accessCode,
     },
+  }
+}
+
+export interface CreateSpecialCheckoutPaymentAttemptInput {
+  orderId: string
+  /** The checkout's own `payments` row, so completion marks this attempt too. */
+  paymentId: string
+  userId: string
+  /** Event and ticket type the checkout is for, read server-side by the caller. */
+  eventId: string
+  ticketTypeId: string | null
+  returnUrl: string
+}
+
+/**
+ * Start the Paystack payment for a resale or waitlist checkout (TICK-465).
+ *
+ * These orders carry no pending order_items (the ticket is moved or issued
+ * on completion), so the order-based provider check in createPaymentAttempt
+ * can't see their event. The event and ticket type are passed in instead and
+ * checked the same way the primary checkout checks them. The attempt carries
+ * the checkout's payment id, which the completion RPCs use to mark it done,
+ * and its Paystack reference is what completeSpecialCheckoutForBuyer
+ * verifies when the buyer returns before the webhook lands.
+ */
+export async function createSpecialCheckoutPaymentAttempt(input: CreateSpecialCheckoutPaymentAttemptInput) {
+  const { supabase, order } = await getPendingOrder(input.orderId, input.userId)
+  await assertPaymentProviderAvailableForEvent(
+    input.eventId,
+    "paystack",
+    input.ticketTypeId ? [input.ticketTypeId] : undefined,
+  )
+  const returnUrl = sameOriginReturnUrl(input.returnUrl, APP_URL)
+
+  const { count, error: countError } = await supabase
+    .from("payment_attempts")
+    .select("id", { count: "exact", head: true })
+    .eq("order_id", order.id)
+  if (countError) {
+    console.error("Failed to count payment attempts", countError)
+    throw new Error("Unable to create payment attempt")
+  }
+
+  const extRef = buildProviderPaymentReference("paystack", order.id, randomUUID())
+  const paystackPayload = await initializePaystackTransaction(order, extRef, returnUrl)
+
+  const { error: attemptError } = await supabase.from("payment_attempts").insert({
+    order_id: order.id,
+    payment_id: input.paymentId,
+    provider: "paystack",
+    attempt_no: (count ?? 0) + 1,
+    status: "pending",
+    ext_ref: paystackPayload.reference,
+    payload: {
+      return_url: returnUrl,
+      amount_cents: order.total_cents,
+      currency: order.currency,
+      provider: paystackPayload,
+    },
+  })
+  if (attemptError) {
+    console.error("Failed to create special checkout payment attempt", attemptError)
+    throw new Error("Unable to create payment attempt")
+  }
+
+  return {
+    reference: paystackPayload.reference,
+    checkoutUrl: paystackPayload.authorization_url,
+    amountCents: order.total_cents,
+    currency: order.currency,
   }
 }
 
