@@ -23,7 +23,7 @@ begin
   values (v_order, 'paystack', 1, 'pending', v_ref);
   select total_cents into v_total from public.orders where id = v_order;
   perform public.fn_complete_order_payment(v_order, 'paystack', v_ref, v_total, 'SZL', '{"source":"tick540_harness"}'::jsonb);
-  -- Outside the 4-day settlement window, so only holds can keep it back.
+  -- Outside any settlement wait (default none, 4 days when pinned below), so only holds can keep it back.
   update public.ledger_entries set occurred_at = now() - interval '10 days' where order_id = v_order;
   perform set_config('request.jwt.claims', coalesce(v_claims, ''), true);
   return v_order;
@@ -210,6 +210,10 @@ begin
   end;
 
   -- ── After the show: 4-day wait, then payable; promoter has a track record ─
+  -- 20261227220000 (TICK-564): there is no wait by default any more. Pin this
+  -- promoter to a 4-day wait so this section still proves the wait works
+  -- when the owner sets one.
+  perform public.admin_set_settlement_wait_override(v_org, 4, 'harness: keep a 4-day wait', v_owner);
   update public.events set starts_at = now() - interval '2 days', ends_at = now() - interval '1 day' where id = v_e1;
   select * into v_hold from pg_temp.hold(v_e1) as (hold_bps integer, source text);
   perform pg_temp.expect(v_hold.hold_bps = 0 and v_hold.source = 'event_ended', 'pre-show hold over after the show');

@@ -85,6 +85,7 @@ export function mapPayouts(o: OrgPayoutsOverview): PayoutsLedgerProps {
       pendingSettlementMinor: o.finance.pendingSettlementCents,
       settlementHoldDays: o.finance.settlementHoldDays,
     },
+    payoutFeeMinor: o.payoutFeeCents,
     primaryAccountLabel,
     paymentReadiness: {
       status: paymentStatusLabel(hasRouting, hasProvider, hasPayoutAccount),
@@ -121,6 +122,8 @@ export function mapPayouts(o: OrgPayoutsOverview): PayoutsLedgerProps {
       id: row.id,
       dateLabel: DATE_FMT.format(new Date(row.created_at ?? "")),
       amountMinor: row.amount_cents,
+      feeMinor: Math.max(0, Number(row.payout_fee_cents ?? 0)),
+      netMinor: Number(row.net_amount_cents ?? row.amount_cents - Number(row.payout_fee_cents ?? 0)),
       destination: destinationLabel(row.provider, row.destination_ref),
       status: normalizeStatus(row.status),
       ref: row.id.slice(0, 8).toUpperCase(),

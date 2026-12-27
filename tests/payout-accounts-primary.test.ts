@@ -19,7 +19,7 @@ function overview(accounts: OrgPayoutsOverview["accounts"]): OrgPayoutsOverview 
   }
   return {
     orgId: "o1", orgName: "Org", currency: "SZL", availableBalanceCents: 0, onHoldCents: 0, lifetimeGrossCents: 0,
-    finance: zero, payouts: [], ledger: [], accounts,
+    finance: zero, payoutFeeCents: 3500, payouts: [], ledger: [], accounts,
     paymentReadiness: { currency: "SZL", activeRoutingRules: [], enabledProviders: [], recentFailedAttempts: [] },
   }
 }

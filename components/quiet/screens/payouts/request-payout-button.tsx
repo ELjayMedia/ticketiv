@@ -5,12 +5,15 @@ import { useRouter } from "next/navigation"
 
 import { Button } from "@/components/quiet/ui/button"
 import { Icon } from "@/components/quiet/ui/icon"
+import { payoutBreakdown } from "@/lib/payouts/payout-fee"
 
 interface RequestPayoutButtonProps {
   orgId: string
   availableMinor: number
   pendingSettlementMinor: number
   settlementHoldDays: number
+  /** TICK-350: flat fee taken from each payout; shown before the organiser confirms. */
+  payoutFeeMinor: number
   currency: string
   /** Disabled when there's no payout account or no eligible balance. */
   eligible: boolean
@@ -21,11 +24,17 @@ function formatMoney(minor: number, currency: string): string {
   return `${currency} ${(Math.abs(minor) / 100).toLocaleString("en", { maximumFractionDigits: 0 })}`
 }
 
+/** Fee and amounts to 2 decimals: E35.00 off E1,000.00 leaves E965.00. */
+function formatExact(minor: number, currency: string): string {
+  return `${currency} ${(Math.abs(minor) / 100).toLocaleString("en", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+}
+
 export function RequestPayoutButton({
   orgId,
   availableMinor,
   pendingSettlementMinor,
   settlementHoldDays,
+  payoutFeeMinor,
   currency,
   eligible,
   blockedReason,
@@ -45,7 +54,11 @@ export function RequestPayoutButton({
     }
     const amountCents = Math.round(major * 100)
     if (amountCents > availableMinor) {
-      setError("That's more than your settled payable balance.")
+      setError("That's more than your payable balance.")
+      return
+    }
+    if (amountCents <= payoutFeeMinor) {
+      setError(`The amount must be more than the ${formatExact(payoutFeeMinor, currency)} payout fee.`)
       return
     }
     setSubmitting(true)
@@ -88,9 +101,9 @@ export function RequestPayoutButton({
             <div className="flex flex-col gap-1">
               <h2 className="text-h3">Request payout</h2>
               <p className="text-[13px] text-ink-3">
-                Settled payable balance {formatMoney(availableMinor, currency)}.
+                Payable balance {formatMoney(availableMinor, currency)}.
               </p>
-              {pendingSettlementMinor > 0 && (
+              {pendingSettlementMinor > 0 && settlementHoldDays > 0 && (
                 <p className="text-[12px] text-ink-3">
                   {formatMoney(pendingSettlementMinor, currency)} is captured but still inside the {settlementHoldDays}-day settlement window.
                 </p>
@@ -113,6 +126,8 @@ export function RequestPayoutButton({
               />
             </label>
 
+            <PayoutFeeBreakdown amount={amount} payoutFeeMinor={payoutFeeMinor} currency={currency} />
+
             {error && (
               <p role="alert" className="mt-2 text-[12px] text-danger">
                 {error}
@@ -131,5 +146,24 @@ export function RequestPayoutButton({
         </div>
       )}
     </>
+  )
+}
+
+function PayoutFeeBreakdown({ amount, payoutFeeMinor, currency }: { amount: string; payoutFeeMinor: number; currency: string }) {
+  const major = Number(amount)
+  const amountMinor = Number.isFinite(major) && major > 0 ? Math.round(major * 100) : 0
+  const { feeMinor, receiveMinor } = payoutBreakdown(amountMinor, payoutFeeMinor)
+  if (feeMinor <= 0) return null
+  return (
+    <div className="mt-3 flex flex-col gap-1 rounded-md border border-line bg-surface-2 px-3 py-2.5 text-[12px]">
+      <div className="flex justify-between text-ink-3">
+        <span>Payout fee</span>
+        <span className="font-mono tabular-nums">− {formatExact(feeMinor, currency)}</span>
+      </div>
+      <div className="flex justify-between font-semibold text-ink">
+        <span>You receive</span>
+        <span className="font-mono tabular-nums">{formatExact(receiveMinor, currency)}</span>
+      </div>
+    </div>
   )
 }

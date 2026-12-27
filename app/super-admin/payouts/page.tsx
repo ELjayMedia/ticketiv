@@ -27,6 +27,8 @@ interface PayoutRow {
   id: string
   org_id: string
   amount_cents: number
+  /** TICK-350: flat payout fee kept by Ticketiv; the organiser receives amount - fee. */
+  payout_fee_cents: number
   currency: string
   provider: string
   destination_ref: string | null
@@ -183,7 +185,7 @@ export default async function SuperAdminPayoutsPage({
 
   const { data, error } = await admin
     .from("payouts")
-    .select("id, org_id, amount_cents, currency, provider, destination_ref, status, created_at, paid_at, provider_rail, provider_status, failure_reason, organizations(name)")
+    .select("id, org_id, amount_cents, payout_fee_cents, currency, provider, destination_ref, status, created_at, paid_at, provider_rail, provider_status, failure_reason, organizations(name)")
     .order("created_at", { ascending: false })
     .limit(500)
 
@@ -200,6 +202,7 @@ export default async function SuperAdminPayoutsPage({
     id: row.id,
     org_id: row.org_id,
     amount_cents: row.amount_cents,
+    payout_fee_cents: Number(row.payout_fee_cents ?? 0),
     currency: row.currency,
     provider: row.provider,
     destination_ref: row.destination_ref,
@@ -397,7 +400,14 @@ export default async function SuperAdminPayoutsPage({
                       </span>
                     )}
                   </div>
-                  <span className="font-mono text-[14px] font-semibold">{money(row.amount_cents, row.currency)}</span>
+                  <span className="flex flex-col items-end">
+                    <span className="font-mono text-[14px] font-semibold">{money(row.amount_cents, row.currency)}</span>
+                    {row.payout_fee_cents > 0 && (
+                      <span className="font-mono text-[11px] text-ink-3">
+                        fee {money(row.payout_fee_cents, row.currency)} · send {money(row.amount_cents - row.payout_fee_cents, row.currency)}
+                      </span>
+                    )}
+                  </span>
                   {canTransition && <div className="flex items-center gap-2">{actionsFor(row.status, row.id, isReconciliationBlocked, row, deltaPayEnabled)}</div>}
                 </div>
                 )

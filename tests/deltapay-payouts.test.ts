@@ -231,6 +231,20 @@ describe("sending a payout through DeltaPay", () => {
     expect(mocks.audits.map((a) => a.changes.business_action)).toContain("deltapay_payout_submitted")
   })
 
+  it("sends the payout less Ticketiv's E35 payout fee (TICK-350)", async () => {
+    seed({ payout_fee_cents: 3_500 })
+    await sendPayoutViaDeltaPay({ payoutId: PAYOUT, actorId: "admin-1", note: null })
+    expect(mocks.send).toHaveBeenCalledWith(expect.objectContaining({ payoutId: PAYOUT, amountCents: 46_500 }))
+    const submitted = mocks.audits.find((a) => a.changes.business_action === "deltapay_payout_submitted")
+    expect(submitted?.changes).toMatchObject({ amount_cents: 50_000, payout_fee_cents: 3_500, sent_cents: 46_500 })
+  })
+
+  it("refuses to send a payout that isn't more than its fee", async () => {
+    seed({ amount_cents: 3_500, payout_fee_cents: 3_500 })
+    await expect(sendPayoutViaDeltaPay({ payoutId: PAYOUT, actorId: "a", note: null })).rejects.toThrow(/payout fee/)
+    expect(mocks.send).not.toHaveBeenCalled()
+  })
+
   it("refuses while reconciliation is blocked, and never sends", async () => {
     seed()
     mocks.blocked = true
@@ -287,6 +301,13 @@ describe("settling from DeltaPay updates", () => {
     expect(await applyDeltaPayPayoutUpdate({ payoutId: PAYOUT, status: "succeeded", transactionId: 9, amount: 500, source: "callback" })).toBe("paid")
     expect(row).toMatchObject({ status: "paid", provider_transaction_id: 9 })
     expect(await applyDeltaPayPayoutUpdate({ payoutId: PAYOUT, status: "succeeded", transactionId: 9, amount: 500, source: "callback" })).toBe("unchanged")
+  })
+
+  it("matches DeltaPay's amount against what was sent, after the payout fee", async () => {
+    const row = seed({ status: "processing", provider_rail: "deltapay", payout_fee_cents: 3_500 })
+    expect(await applyDeltaPayPayoutUpdate({ payoutId: PAYOUT, status: "succeeded", transactionId: 9, amount: 500, source: "callback" })).toBe("amount_mismatch")
+    expect(row.status).toBe("processing")
+    expect(await applyDeltaPayPayoutUpdate({ payoutId: PAYOUT, status: "succeeded", transactionId: 9, amount: 465, source: "callback" })).toBe("paid")
   })
 
   it("refuses a mismatched amount", async () => {

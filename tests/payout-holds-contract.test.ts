@@ -93,7 +93,8 @@ describe("TICK-540 payout holds (database)", () => {
     expect(settlementOverride).toContain("'settlement_override'")
     expect(settlementOverride).toContain("insert into public.audit_log")
     expect(position).toContain("v_days integer := app.org_settlement_hold_days(p_org)")
-    expect(migrationFunction("app.org_settlement_hold_days")).toMatch(/4\s*\);/)
+    // TICK-564 / TICK-556 (27 Dec 2026): no wait by default; the override still applies.
+    expect(latest("app.org_settlement_hold_days")).toMatch(/,\s*0\s*\);/)
   })
 
   it("prepares bulk refunds for cancelled events only, at face value, sending nothing itself (answer 5)", () => {
@@ -130,7 +131,7 @@ describe("TICK-540 payout holds (database)", () => {
   })
 
   it("makes an event's money payable only once the settlement wait after the show has passed (23 Dec)", () => {
-    // The wait runs from the end of the show, per organiser (default 4 days).
+    // The wait runs from the end of the show, per organiser (no wait by default since TICK-564).
     expect(payableAt).toContain("app.event_end_at(e.id) + make_interval(days => app.org_settlement_hold_days(e.org_id))")
     // Not before the show, whatever the tier: held 100% until payable.
     expect(holdsByEvent).toContain("when c.ends_at > now() then 'before_show'")
