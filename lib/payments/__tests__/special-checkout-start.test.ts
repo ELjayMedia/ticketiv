@@ -121,14 +121,14 @@ describe("startSpecialCheckoutPayment (TICK-465)", () => {
     ["a payment that already succeeded", { paymentId: "pay-done" }, "not_pending"],
     ["an unknown payment", { paymentId: "missing" }, "not_found"],
   ])("refuses %s without calling Paystack", async (_label, override, reason) => {
-    const result = await startSpecialCheckoutPayment({
+    const base = {
       paymentId: "pay-resale",
       buyerId: BUYER,
-      expectedKind: "resale_checkout",
+      expectedKind: "resale_checkout" as const,
       expectedSubjectId: "listing-1",
       returnUrl: RETURN,
-      ...override,
-    })
+    }
+    const result = await startSpecialCheckoutPayment({ ...base, ...override })
 
     expect(result).toEqual({ ok: false, reason })
     expect(fixture.createAttempt).not.toHaveBeenCalled()
