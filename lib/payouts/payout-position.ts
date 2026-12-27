@@ -2,11 +2,13 @@
  * TICK-540 payable position of a promoter, as app.org_payout_position
  * returns it (organiser finance summary, super-admin payout queue, owner
  * screen). Since 20261223100000 an event's money becomes payable only once
- * the settlement wait (4 days, or the owner's per-organiser override) has
- * passed after the event ends. Client-safe: no server imports.
+ * the settlement wait (the owner's per-organiser override, if any) has
+ * passed after the event ends. Since 20261227220000 (TICK-564, TICK-556)
+ * there is no wait by default: money is payable once the show has ended.
+ * Client-safe: no server imports.
  */
 
-export const DEFAULT_SETTLEMENT_HOLD_DAYS = 4
+export const DEFAULT_SETTLEMENT_HOLD_DAYS = 0
 
 export interface PayoutPosition {
   /** Payable now. */
@@ -50,7 +52,7 @@ export function parsePayoutPositionOverview(raw: unknown): Map<string, PayoutPos
   return out
 }
 
-/** "Payable 4 days after each show" — the rule, in the organiser's words. */
+/** "Payable once each show has ended" — the rule, in the organiser's words. */
 export function settlementRuleCopy(days: number): string {
   if (days === 0) return "Payable once each show has ended"
   return `Payable ${days} day${days === 1 ? "" : "s"} after each show ends`

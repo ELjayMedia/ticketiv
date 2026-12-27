@@ -28,7 +28,9 @@ import { createAdminClient } from "@/lib/supabase/admin"
  *   - Every transfer carries metadata "ticketiv-payout:<id>"; before re-sending
  *     a failed payout we look that reference up and never send it again if
  *     DeltaPay already has a transaction for it.
- *   - Only a DeltaPay "succeeded" for the exact payout amount marks it paid.
+ *   - Only a DeltaPay "succeeded" for the exact amount sent marks it paid.
+ *   - What is sent is the payout less Ticketiv's flat payout fee
+ *     (payout_fee_cents, E35 at launch, TICK-350): net_amount_cents.
  */
 
 type Admin = ReturnType<typeof createAdminClient>
@@ -38,12 +40,20 @@ interface PayoutRow {
   org_id: string
   status: string
   amount_cents: number
+  /** TICK-350: flat payout fee snapshotted when the payout was requested. */
+  payout_fee_cents: number | null
   currency: string
   provider_rail: string | null
   provider_transaction_id: number | null
 }
 
-const PAYOUT_COLUMNS = "id, org_id, status, amount_cents, currency, provider_rail, provider_transaction_id"
+const PAYOUT_COLUMNS = "id, org_id, status, amount_cents, payout_fee_cents, currency, provider_rail, provider_transaction_id"
+
+/** What actually goes to the organiser: the payout less Ticketiv's payout fee. */
+export function payoutNetCents(payout: Pick<PayoutRow, "amount_cents" | "payout_fee_cents">): number {
+  const fee = Math.max(0, Math.trunc(Number(payout.payout_fee_cents ?? 0)))
+  return Math.max(0, payout.amount_cents - fee)
+}
 
 async function audit(admin: Admin, payout: Pick<PayoutRow, "id" | "org_id">, actorId: string | null, changes: Record<string, unknown>) {
   const { error } = await admin.from("audit_log").insert({
@@ -135,9 +145,12 @@ export async function sendPayoutViaDeltaPay({ payoutId, actorId, note }: { payou
   const destination = await primaryEpsDestination(admin, payout.org_id)
   if (!destination.ok) throw new PayoutSendError(destination.message)
 
+  const netCents = payoutNetCents(payout)
+  if (netCents <= 0) throw new PayoutSendError("This payout is not more than the payout fee, so there is nothing to send.")
+
   const input: EpsWithdrawalInput = {
     payoutId: payout.id,
-    amountCents: payout.amount_cents,
+    amountCents: netCents,
     agentId: destination.agentId,
     accountNumber: destination.accountNumber,
     scheme: destination.scheme,
@@ -179,6 +192,8 @@ export async function sendPayoutViaDeltaPay({ payoutId, actorId, note }: { payou
       previous_status: payout.status,
       new_status: "processing",
       amount_cents: payout.amount_cents,
+      payout_fee_cents: payout.payout_fee_cents ?? 0,
+      sent_cents: netCents,
       fee_cents: preview.feeCents,
       tracking_id: trackingId,
       eps_agent_id: destination.agentId,
@@ -217,7 +232,7 @@ export async function applyDeltaPayPayoutUpdate(input: {
   const payout = await loadPayout(admin, input.payoutId)
   if (!payout || payout.provider_rail !== "deltapay") return "ignored"
 
-  if (input.amount != null && Math.round(input.amount * 100) !== payout.amount_cents) {
+  if (input.amount != null && Math.round(input.amount * 100) !== payoutNetCents(payout)) {
     await admin.from("payouts").update({ failure_reason: `DeltaPay amount ${input.amount} does not match the payout.` } as never).eq("id", payout.id)
     await audit(admin, payout, input.actorId ?? null, { business_action: "deltapay_payout_amount_mismatch", source: input.source, provider_amount: input.amount, amount_cents: payout.amount_cents })
     return "amount_mismatch"

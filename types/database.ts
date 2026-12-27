@@ -3883,6 +3883,8 @@ export type Database = {
           paid_at: string | null
           provider: string
           failure_reason: string | null
+          net_amount_cents: number
+          payout_fee_cents: number
           provider_fee_cents: number | null
           provider_rail: string | null
           provider_reference: string | null
@@ -3902,6 +3904,7 @@ export type Database = {
           paid_at?: string | null
           provider: string
           failure_reason?: string | null
+          payout_fee_cents?: number
           provider_fee_cents?: number | null
           provider_rail?: string | null
           provider_reference?: string | null
@@ -3921,6 +3924,7 @@ export type Database = {
           paid_at?: string | null
           provider?: string
           failure_reason?: string | null
+          payout_fee_cents?: number
           provider_fee_cents?: number | null
           provider_rail?: string | null
           provider_reference?: string | null

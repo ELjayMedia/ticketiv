@@ -68,3 +68,30 @@ export async function setPlatformFeeAction(formData: FormData) {
 
   redirect("/super-admin/pricing?status=fee_updated")
 }
+
+/**
+ * TICK-350: set Ticketiv's flat payout fee (E35 at launch), taken from each
+ * organiser payout. Applies to payouts requested from now on; each payout
+ * keeps the fee it was requested with. The database function versions the
+ * setting and writes the audit entry atomically.
+ */
+export async function setPayoutFeeAction(formData: FormData) {
+  const { user } = await requireAdminRole(["super_admin"])
+  const feeCents = moneyToCents(requiredString(formData, "payout_fee"), "Payout fee")
+  if (feeCents > 100_000) throw new Error("Payout fee must be 1,000.00 or less")
+
+  const admin = createAdminClient()
+  const { data, error } = await (admin as any).rpc("admin_set_payout_fee", {
+    p_fee_cents: feeCents,
+    p_actor_id: user.id,
+  })
+
+  if (error) throw new Error(error.message)
+  if (!data) throw new Error("Payout fee was not saved")
+
+  revalidatePath("/super-admin/pricing")
+  revalidatePath("/super-admin/payouts")
+  revalidatePath("/super-admin/audit")
+
+  redirect("/super-admin/pricing?status=payout_fee_updated")
+}

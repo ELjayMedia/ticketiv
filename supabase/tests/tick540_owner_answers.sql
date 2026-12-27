@@ -226,37 +226,46 @@ begin
   perform pg_temp.expect((select status from public.payout_shortfalls where refund_id = v_r2) = 'recovered', 'shortfall closed once covered');
 
   -- ── 4. Settlement wait counts from the end of the show (20261223100000) ─
+  -- Since 20261227220000 (TICK-564 / TICK-556, 27 Dec 2026) there is no wait
+  -- by default: a show's money is payable once the show has ended. The
+  -- owner's per-organiser override can still put a wait back.
   -- A sale 30 days before a show that is still 5 days away.
   select * into v_ev from pg_temp.event_with_ticket(v_d, 'D show');
   perform pg_temp.paid_order(v_d, v_ev.ticket_type_id, v_buyer, interval '30 days');
   v_s := public.fn_org_finance_summary_unchecked(v_d, null, null);
   perform pg_temp.expect((v_s->>'available_cents')::int = 0 and (v_s->>'payout_hold_cents')::int = 9500
     and (v_s->>'settlement_basis') = 'event_end'
-    and (v_s->>'next_payable_at')::timestamptz = (select ends_at + interval '4 days' from public.events where id = v_ev.event_id),
-    format('long-before-show sale payable only 4 days after the show: %s', v_s));
+    and (v_s->>'next_payable_at')::timestamptz = (select ends_at from public.events where id = v_ev.event_id),
+    format('long-before-show sale payable once the show has ended: %s', v_s));
   begin
     perform public.fn_request_payout_unchecked(v_d, 9500);
     raise exception 'pre-show payout accepted';
   exception when raise_exception then
     if sqlerrm <> 'funds_held_until_event' then raise; end if;
   end;
-  -- Show ended 3 days ago: still inside the 4-day wait.
+  -- Show ended 3 days ago: no wait by default, so it is payable now.
   perform pg_temp.end_event(v_ev.event_id, interval '3 days');
   v_s := public.fn_org_finance_summary_unchecked(v_d, null, null);
-  perform pg_temp.expect((v_s->>'settlement_hold_days')::int = 4 and (v_s->>'available_cents')::int = 0
-    and (v_s->>'pending_settlement_cents')::int = 9500 and (v_s->>'payout_hold_cents')::int = 0,
-    format('3 days after the show: waiting: %s', v_s));
-  begin
-    perform public.fn_request_payout_unchecked(v_d, 9500);
-    raise exception 'payout inside the wait accepted';
-  exception when raise_exception then
-    if sqlerrm <> 'funds_pending_settlement' then raise; end if;
-  end;
+  perform pg_temp.expect((v_s->>'settlement_hold_days')::int = 0 and (v_s->>'available_cents')::int = 9500
+    and (v_s->>'pending_settlement_cents')::int = 0 and (v_s->>'payout_hold_cents')::int = 0,
+    format('3 days after the show: payable, no wait by default: %s', v_s));
   -- Owner override: only the owner may change it.
   begin
     perform public.admin_set_settlement_wait_override(v_d, 1, 'not the owner', v_finance);
     raise exception 'finance admin changed the settlement wait';
   exception when insufficient_privilege then null;
+  end;
+  -- The owner puts a 4-day wait back for this promoter: 3 days after the show it waits.
+  perform pg_temp.expect(public.admin_set_settlement_wait_override(v_d, 4, 'extra caution', v_owner) = 4, '4-day override set');
+  v_s := public.fn_org_finance_summary_unchecked(v_d, null, null);
+  perform pg_temp.expect((v_s->>'settlement_hold_days')::int = 4 and (v_s->>'available_cents')::int = 0
+    and (v_s->>'pending_settlement_cents')::int = 9500 and (v_s->>'payout_hold_cents')::int = 0,
+    format('3 days after the show with a 4-day override: waiting: %s', v_s));
+  begin
+    perform public.fn_request_payout_unchecked(v_d, 9500);
+    raise exception 'payout inside the wait accepted';
+  exception when raise_exception then
+    if sqlerrm <> 'funds_pending_settlement' then raise; end if;
   end;
   -- A 1-day wait after the show makes it payable now.
   perform pg_temp.expect(public.admin_set_settlement_wait_override(v_d, 1, 'trusted, fast settlement', v_owner) = 1, 'override set');
@@ -268,18 +277,36 @@ begin
   perform pg_temp.expect((v_s->>'available_cents')::int = 0 and (v_s->>'pending_settlement_cents')::int = 9500
     and (v_s->>'next_payable_at')::timestamptz = (select ends_at + interval '10 days' from public.events where id = v_ev.event_id),
     format('10-day wait: payable 10 days after the show: %s', v_s));
-  perform public.admin_set_settlement_wait_override(v_d, null, 'back to default', v_owner);
-  perform pg_temp.expect((public.fn_org_finance_summary_unchecked(v_d, null, null)->>'settlement_hold_days')::int = 4, 'cleared back to 4');
   -- The super-admin payout queue reads the same figures.
   perform pg_temp.expect(
     (public.admin_payout_settlement_overview(array[v_d])->v_d::text->>'settlement_wait_cents')::int = 9500
     and (public.admin_payout_settlement_overview(array[v_d])->v_d::text->>'available_cents')::int = 0,
     'queue overview matches the organiser summary');
-  perform pg_temp.expect((select count(*) from public.payout_hold_change_log where kind = 'settlement_override' and org_id = v_d) = 3, 'three changes logged');
+  perform public.admin_set_settlement_wait_override(v_d, null, 'back to default', v_owner);
+  v_s := public.fn_org_finance_summary_unchecked(v_d, null, null);
+  perform pg_temp.expect((v_s->>'settlement_hold_days')::int = 0 and (v_s->>'available_cents')::int = 9500,
+    format('cleared back to no wait: %s', v_s));
+  perform pg_temp.expect((select count(*) from public.payout_hold_change_log where kind = 'settlement_override' and org_id = v_d) = 4, 'four changes logged');
   perform pg_temp.expect(exists (
     select 1 from public.payout_hold_change_log where kind = 'settlement_override' and org_id = v_d and actor_id = v_owner
       and old_value->>'settlement_hold_days' = '1' and new_value->>'settlement_hold_days' = '10' and reason = 'dispute risk'),
     'log has who, old, new and reason');
+
+  -- TICK-350: each payout snapshots the E35 payout fee; the organiser receives the rest.
+  v_s := public.fn_org_finance_summary_unchecked(v_d, null, null);
+  begin
+    perform public.fn_request_payout_unchecked(v_d, 3500);
+    raise exception 'payout not more than the fee accepted';
+  exception when raise_exception then
+    if sqlerrm <> 'amount_below_payout_fee' then raise; end if;
+  end;
+  perform public.fn_request_payout_unchecked(v_d, 9500);
+  perform pg_temp.expect((select payout_fee_cents = 3500 and net_amount_cents = 6000 and amount_cents = 9500
+      from public.payouts where org_id = v_d and status = 'requested'),
+    'payout keeps E35 and sends E60 of E95');
+  perform pg_temp.expect((public.fn_org_finance_summary_unchecked(v_d, null, null)->>'available_cents')::int = 0,
+    'the whole amount requested leaves the payable balance');
+  update public.payouts set status = 'cancelled' where org_id = v_d and status = 'requested';
 
   -- ── 5. Bulk refund of a cancelled event ───────────────────────────────
   -- Promoter E's festival took place and was paid out after the wait; the
