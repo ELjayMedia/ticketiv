@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { WaitlistOfferCheckout } from "@/components/quiet/screens/waitlist/waitlist-offer-checkout";
 import { CheckoutStatusPoller } from "@/components/quiet/screens/checkout/checkout-status-poller";
 import { getMyWaitlistOffer } from "@/lib/data/attendee/waitlist";
@@ -25,7 +25,10 @@ export default async function WaitlistOfferCheckoutPage({
   const offer = await getMyWaitlistOffer(waitlistId);
   const orderId = typeof query.orderId === "string" ? query.orderId : null;
   const paymentId = typeof query.paymentId === "string" ? query.paymentId : null;
+  // Paystack adds its reference when it sends the buyer back here.
+  const returnedFromPayment = Boolean(query.reference ?? query.trxref);
   const paymentStatus = await getWaitlistCheckoutPaymentStatus(paymentId);
+  if (paymentStatus?.isCompleted) redirect("/tickets?waitlist=fulfilled");
 
   return (
     <>
@@ -34,6 +37,7 @@ export default async function WaitlistOfferCheckoutPage({
         offer={offer}
         pendingOrderId={orderId}
         pendingPaymentId={paymentId}
+        returnedFromPayment={returnedFromPayment}
         paymentStatus={paymentStatus}
       />
     </>

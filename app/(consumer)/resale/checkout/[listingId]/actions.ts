@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache"
 import { redirect } from "next/navigation"
 import { createServerSupabaseClient } from "@/lib/supabase-server"
 import { completeSpecialCheckoutForBuyer } from "@/lib/payments/special-checkout"
+import { SpecialCheckoutUnavailableError, startSpecialCheckoutPayment } from "@/lib/payments/special-checkout-start"
 import { assertFeatureEnabled, eventIdForResaleListing } from "@/lib/feature-flags"
 
 type CreateResaleCheckoutState = {
@@ -37,25 +38,32 @@ export async function createResaleCheckout(
     return { ok: false, message: "Please sign in before continuing with this resale checkout." }
   }
 
-  const { data, error } = await supabase.rpc("fn_create_resale_checkout_order", {
-    p_listing_id: listingId,
-  })
-
-  if (error) {
-    console.error("[resale-checkout] create pending order:", error)
-    return { ok: false, message: "We could not create this resale checkout. The listing may have expired or become unavailable." }
+  let checkoutUrl: string
+  try {
+    checkoutUrl = await startSpecialCheckoutPayment({
+      kind: "resale_checkout",
+      subjectId: listingId,
+      buyerId: user.id,
+      createCheckout: async () => {
+        const { data, error } = await supabase.rpc("fn_create_resale_checkout_order", { p_listing_id: listingId })
+        if (error) throw error
+        const row = Array.isArray(data) ? data[0] : data
+        if (!row?.order_id || !row?.payment_id) throw new Error("Checkout returned no payment details")
+        return { orderId: row.order_id, paymentId: row.payment_id }
+      },
+    })
+  } catch (error) {
+    console.error("[resale-checkout] start payment:", error)
+    return {
+      ok: false,
+      message:
+        error instanceof SpecialCheckoutUnavailableError
+          ? error.message
+          : "We could not open the payment page. You have not been charged. Please try again.",
+    }
   }
 
-  const row = Array.isArray(data) ? data[0] : data
-  const orderId = row?.order_id
-  const paymentId = row?.payment_id
-
-  if (!orderId || !paymentId) {
-    return { ok: false, message: "The resale checkout was created but did not return payment details. Please try again." }
-  }
-
-  revalidatePath(`/resale/checkout/${listingId}`)
-  redirect(`/resale/checkout/${listingId}?orderId=${encodeURIComponent(orderId)}&paymentId=${encodeURIComponent(paymentId)}&pending=1`)
+  redirect(checkoutUrl)
 }
 
 export async function completeResaleCheckout(

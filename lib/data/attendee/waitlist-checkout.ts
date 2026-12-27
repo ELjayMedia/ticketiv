@@ -9,6 +9,8 @@ export interface WaitlistCheckoutPaymentStatus {
   amountCents: number
   currency: string
   isSucceeded: boolean
+  /** The paid order has been settled, so the ticket is in the buyer's account. */
+  isCompleted: boolean
 }
 
 export async function getWaitlistCheckoutPaymentStatus(paymentId: string | null): Promise<WaitlistCheckoutPaymentStatus | null> {
@@ -19,7 +21,7 @@ export async function getWaitlistCheckoutPaymentStatus(paymentId: string | null)
 
   const { data, error } = await supabase
     .from("payments")
-    .select("id, order_id, provider, amount_cents, currency, status, payload")
+    .select("id, order_id, provider, amount_cents, currency, status, payload, orders(status)")
     .eq("id", paymentId)
     .maybeSingle()
 
@@ -38,5 +40,6 @@ export async function getWaitlistCheckoutPaymentStatus(paymentId: string | null)
     amountCents: data.amount_cents ?? 0,
     currency: data.currency ?? "SZL",
     isSucceeded: data.status === "succeeded",
+    isCompleted: data.status === "succeeded" && (data.orders as { status?: string } | null)?.status === "paid",
   }
 }

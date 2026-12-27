@@ -10,6 +10,8 @@ interface ResaleCheckoutActionProps {
   listingId: string;
   pendingOrderId?: string | null;
   pendingPaymentId?: string | null;
+  /** The buyer has just come back from Paystack. */
+  returnedFromPayment?: boolean;
   paymentStatus?: {
     status: string;
     provider: string;
@@ -19,26 +21,25 @@ interface ResaleCheckoutActionProps {
   } | null;
 }
 
-function statusLabel(status: string | null | undefined): string {
-  return (status || "pending").replaceAll("_", " ");
-}
-
 export function ResaleCheckoutAction({
   listingId,
   pendingOrderId,
   pendingPaymentId,
+  returnedFromPayment = false,
   paymentStatus,
 }: ResaleCheckoutActionProps) {
   const [createState, createAction, creating] = useActionState(createResaleCheckout, null);
   const [completeState, completeAction, completing] = useActionState(completeResaleCheckout, null);
 
-  if (pendingOrderId && pendingPaymentId) {
-    const canComplete = paymentStatus?.isSucceeded === true;
+  const isPaid = paymentStatus?.isSucceeded === true;
 
+  // The action checks the payment with Paystack itself, so a buyer who is back
+  // before the webhook can finish here instead of waiting for it.
+  if (pendingOrderId && pendingPaymentId && (isPaid || returnedFromPayment)) {
     return (
       <div className="space-y-2">
         <div className="rounded-[var(--radius)] border border-accent bg-accent-soft px-3 py-2 font-mono text-[11px] leading-relaxed text-accent">
-          Pending resale checkout created. Provider: {paymentStatus?.provider ?? "pending"} · Status: {statusLabel(paymentStatus?.status)}
+          {isPaid ? "Payment received." : "If you have paid, confirm it below to get your ticket."}
         </div>
 
         {completeState?.message && (
@@ -47,27 +48,17 @@ export function ResaleCheckoutAction({
           </div>
         )}
 
-        {canComplete ? (
-          <form action={completeAction}>
-            <input type="hidden" name="listingId" value={listingId} />
-            <input type="hidden" name="paymentId" value={pendingPaymentId} />
-            <button
-              type="submit"
-              disabled={completing}
-              className="inline-flex h-10 w-full items-center justify-center rounded-[var(--radius)] bg-accent px-3 text-[12px] font-semibold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {completing ? "Completing transfer…" : "Complete ticket transfer"}
-            </button>
-          </form>
-        ) : (
+        <form action={completeAction}>
+          <input type="hidden" name="listingId" value={listingId} />
+          <input type="hidden" name="paymentId" value={pendingPaymentId} />
           <button
-            type="button"
-            disabled
-            className="inline-flex h-10 w-full items-center justify-center rounded-[var(--radius)] bg-surface-2 px-3 text-[12px] font-semibold text-ink-3"
+            type="submit"
+            disabled={completing}
+            className="inline-flex h-10 w-full items-center justify-center rounded-[var(--radius)] bg-accent px-3 text-[12px] font-semibold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            Awaiting successful payment
+            {completing ? "Completing transfer…" : isPaid ? "Complete ticket transfer" : "Confirm payment"}
           </button>
-        )}
+        </form>
       </div>
     );
   }
@@ -85,7 +76,7 @@ export function ResaleCheckoutAction({
         disabled={creating}
         className="inline-flex h-10 w-full items-center justify-center rounded-[var(--radius)] bg-accent px-3 text-[12px] font-semibold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
       >
-        {creating ? "Creating checkout…" : "Create checkout"}
+        {creating ? "Opening Paystack…" : pendingPaymentId ? "Try payment again" : "Pay with Paystack"}
       </button>
     </form>
   );
