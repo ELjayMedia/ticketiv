@@ -17,6 +17,7 @@ import type { TicketViewProp } from "@/lib/mappers/tickets";
 import { CheckInCelebration } from "@/components/tickets/check-in-celebration";
 import { FanRefundRules } from "@/components/quiet/refund/fan-refund-rules";
 import { useTicketCheckIns, type TicketCheckIn } from "@/lib/hooks/use-ticket-check-ins";
+import { RESALE_OFFERED } from "@/lib/resale-availability";
 import {
   getOfflineTicketState,
   removeOfflineTicket,
@@ -585,15 +586,19 @@ export function TicketView({
           </div>
 
           {/* Actions — transfer and resell stay one tap away; the rest is in More. */}
-          <div className={`grid gap-2 px-4 pt-2 ${itemCanAct && isOwner ? "grid-cols-3" : "grid-cols-1"}`}>
+          <div
+            className={`grid gap-2 px-4 pt-2 ${itemCanAct && isOwner ? (RESALE_OFFERED ? "grid-cols-3" : "grid-cols-2") : "grid-cols-1"}`}
+          >
             {itemCanAct && isOwner && (
               <>
                 <ActionButton href={`/tickets/${item.id}/transfer`} icon="arrowUR">
                   Transfer
                 </ActionButton>
-                <ActionButton href={`/tickets/${item.id}/resale`} icon="copy">
-                  Resell
-                </ActionButton>
+                {RESALE_OFFERED && (
+                  <ActionButton href={`/tickets/${item.id}/resale`} icon="copy">
+                    Resell
+                  </ActionButton>
+                )}
               </>
             )}
             <ActionButton onClick={() => setMoreOpen(true)} icon="chevU" primary>

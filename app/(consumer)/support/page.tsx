@@ -5,6 +5,7 @@ import { SupportChat } from "@/components/quiet/screens/support/support-chat"
 import { Card } from "@/components/quiet/ui/card"
 import { Icon, type IconName } from "@/components/quiet/ui/icon"
 import { chatwootWidgetConfig } from "@/lib/support/chatwoot-widget-core"
+import { RESALE_OFFERED } from "@/lib/resale-availability"
 
 export const metadata = { title: "Buyer support" }
 
@@ -39,8 +40,10 @@ const CASES: {
   },
   {
     icon: "shield",
-    title: "Fake or scam resale ticket",
-    body: "Report tickets offered outside Ticketiv or a listing that looks wrong. Support checks the ticket code and, if it is real, whether it was already transferred; only Ticketiv resales issue the buyer a fresh code.",
+    title: RESALE_OFFERED ? "Fake or scam resale ticket" : "Fake or scam ticket offer",
+    body: RESALE_OFFERED
+      ? "Report tickets offered outside Ticketiv or a listing that looks wrong. Support checks the ticket code and, if it is real, whether it was already transferred; only Ticketiv resales issue the buyer a fresh code."
+      : "Report tickets offered for sale outside Ticketiv. Ticketiv doesn't offer resale, so support checks the ticket code and, if it is real, whether it was already transferred or used.",
     asks: ["Where it was offered (link or number)", "Ticket code you were sent", "Event name", "Amount paid"],
   },
 ]
