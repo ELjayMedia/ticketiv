@@ -53,7 +53,7 @@ export function evaluateEljayPaymentsConfig(env: {
   return { enabled: problems.length === 0, baseUrl, appKey, notifySecret, problems }
 }
 
-export function isEljayChargeReference(reference: unknown): boolean {
+export function isEljayChargeReference(reference: unknown): reference is string {
   return typeof reference === "string" && ELJAY_CHARGE_ID.test(reference)
 }
 
@@ -150,4 +150,15 @@ export function eljayChargeSettles(charge: EljayCharge, order: { total_cents: nu
     charge.amount_minor === order.total_cents &&
     charge.currency.toUpperCase() === order.currency.toUpperCase()
   )
+}
+
+/**
+ * EljayPayments' payout status in DeltaPay's words, which Ticketiv's payout
+ * update already reads. needs_review gives null: a person looks at it.
+ */
+export function eljayPayoutTransactionStatus(status: string): string | null {
+  if (status === "paid") return "succeeded"
+  if (status === "failed") return "failed"
+  if (status === "requested" || status === "processing" || status === "unknown") return "pending"
+  return null
 }
