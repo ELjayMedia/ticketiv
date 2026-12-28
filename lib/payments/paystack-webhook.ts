@@ -13,6 +13,7 @@ import { isHeldForRefund, reportPaymentHeldForRefund } from "@/lib/payments/held
 import { drainPaymentOutbox } from "@/lib/payments/outbox"
 import { completeSpecialCheckoutFromWebhook } from "@/lib/payments/special-checkout"
 import { createAdminClient } from "@/lib/supabase/admin"
+import { isEljayPaystackEvent } from "@/lib/payments/eljay-payments-core"
 
 interface WebhookOrder {
   id: string
@@ -130,6 +131,13 @@ export async function completeTrustedPaystackWebhook(payload: WebhookPayload) {
   const eventType = String(payload.event ?? "")
   if (isPaystackRefundEvent(eventType)) {
     return handlePaystackRefundWebhook(payload)
+  }
+  // TICK-572: EljayPayments uses the same Paystack account and settles its own
+  // charges by asking Paystack. Their charge events reach this webhook too and
+  // carry no Ticketiv order, so answer them instead of failing (and being
+  // retried). Refund events still go to Ticketiv's own refund handler above.
+  if (isEljayPaystackEvent(payload)) {
+    return { ok: true, ignored: "eljay_payments" }
   }
 
   const data = payload.data ?? {}

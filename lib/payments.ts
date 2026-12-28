@@ -7,6 +7,8 @@ import { APP_URL } from "@/lib/env"
 import { notifyPaymentFailed } from "@/lib/notifications"
 import { assertPaymentProviderAvailableForEvent, assertPaymentProviderAvailableForOrder } from "@/lib/payments/availability"
 import { createDeltaPayHostedSession } from "@/lib/payments/deltapay"
+import { createEljayCharge, getEljayPaymentsConfig } from "@/lib/payments/eljay-payments"
+import { isEljayProvider } from "@/lib/payments/eljay-payments-core"
 import {
   createPaymentChannelUnavailableError,
   reportPaymentChannelUnavailable,
@@ -39,6 +41,7 @@ type LiveOrder = {
   subtotal_cents?: number | null
   platform_fee_cents?: number | null
   processor_fee_cents?: number | null
+  organizer_net_cents?: number | null
 }
 
 type PaystackInitializeResponse = {
@@ -257,6 +260,45 @@ async function initializeDeltaPayTransaction(
   }
 }
 
+async function initializeEljayCharge(
+  order: LiveOrder,
+  provider: "paystack" | "deltapay",
+  attemptReference: string,
+  returnUrl?: string | null,
+) {
+  if (provider === "paystack") assertPaystackCheckoutAmount(order.total_cents, order.currency)
+  if (provider === "deltapay" && order.currency.toUpperCase() !== "SZL") {
+    throw createPaymentChannelUnavailableError("provider_rejected_initialization", {
+      provider,
+      orderId: order.id,
+      currency: order.currency,
+      providerMessage: "DeltaPay Hosted Checkout requires SZL",
+    })
+  }
+  try {
+    return await createEljayCharge({
+      order,
+      provider,
+      callbackUrl: returnUrl ?? `${APP_URL}/orders/${order.id}/confirmation`,
+      idempotencyKey: attemptReference,
+    })
+  } catch (cause) {
+    const error = createPaymentChannelUnavailableError("provider_rejected_initialization", {
+      provider,
+      orderId: order.id,
+      currency: order.currency,
+      amountMinor: order.total_cents,
+      providerMessage: cause instanceof Error ? cause.message : "Unable to start the EljayPayments checkout",
+    })
+    reportPaymentChannelUnavailable(error)
+    Sentry.captureException(cause, {
+      tags: { area: "payment-initialization", provider, via: "eljay-payments" },
+      extra: { correlationId: error.correlationId, orderId: order.id, currency: order.currency },
+    })
+    throw error
+  }
+}
+
 async function getOrderAllowedProviders(orderId: string): Promise<string[]> {
   const admin = createAdminClient()
   const { data, error } = await admin
@@ -317,15 +359,27 @@ export async function createPaymentAttempt(input: CreatePaymentAttemptInput) {
 
   const extRef = buildProviderPaymentReference(provider, order.id, randomUUID())
   const attemptNo = (count ?? 0) + 1
-  const paystackPayload = provider === "paystack"
+  // TICK-572: behind ELJAY_PAYMENTS_ENABLED (UAT only), ordinary checkouts by
+  // Paystack or DeltaPay go through EljayPayments. Resale and waitlist keep
+  // their own path. The attempt keeps the processor as its provider and the
+  // EljayPayments charge id as its reference.
+  const viaEljay = !input.special && isEljayProvider(provider) && getEljayPaymentsConfig().enabled
+  const eljayCharge = viaEljay
+    ? await initializeEljayCharge(order, provider as "paystack" | "deltapay", extRef, returnUrl)
+    : null
+  const paystackPayload = provider === "paystack" && !viaEljay
     ? await initializePaystackTransaction(order, extRef, returnUrl)
     : null
-  const deltaPayPayload = provider === "deltapay"
+  const deltaPayPayload = provider === "deltapay" && !viaEljay
     ? await initializeDeltaPayTransaction(order, extRef, returnUrl)
     : null
-  const providerPayload = paystackPayload ?? deltaPayPayload
-  const providerReference = paystackPayload?.reference ?? deltaPayPayload?.checkout_session_id ?? extRef
-  const checkoutUrl = paystackPayload?.authorization_url ?? deltaPayPayload?.checkout_url ?? null
+  const providerPayload = eljayCharge
+    ? { via: "eljay-payments", charge_id: eljayCharge.id, processor: eljayCharge.processor }
+    : paystackPayload ?? deltaPayPayload
+  const providerReference =
+    eljayCharge?.id ?? paystackPayload?.reference ?? deltaPayPayload?.checkout_session_id ?? extRef
+  const checkoutUrl =
+    eljayCharge?.authorization_url ?? paystackPayload?.authorization_url ?? deltaPayPayload?.checkout_url ?? null
   const accessCode = paystackPayload?.access_code ?? null
 
   const { data: attempt, error: attemptError } = await supabase
