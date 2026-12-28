@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import {
   buildEljayChargeBody,
   eljayChargeSettles,
+  eljayPayoutTransactionStatus,
   evaluateEljayPaymentsConfig,
   isEljayChargeReference,
   isEljayPaystackEvent,
@@ -106,5 +107,15 @@ describe("EljayPayments references", () => {
     expect(eljayChargeSettles({ ...charge, status: "pending" }, { total_cents: 15_000, currency: "SZL" })).toBe(false)
     expect(eljayChargeSettles(charge, { total_cents: 14_000, currency: "SZL" })).toBe(false)
     expect(eljayChargeSettles(charge, { total_cents: 15_000, currency: "ZAR" })).toBe(false)
+  })
+})
+
+describe("eljayPayoutTransactionStatus", () => {
+  it("maps EljayPayments payout states to the payout update's words", () => {
+    expect(eljayPayoutTransactionStatus("paid")).toBe("succeeded")
+    expect(eljayPayoutTransactionStatus("failed")).toBe("failed")
+    expect(eljayPayoutTransactionStatus("processing")).toBe("pending")
+    expect(eljayPayoutTransactionStatus("unknown")).toBe("pending")
+    expect(eljayPayoutTransactionStatus("needs_review")).toBeNull()
   })
 })

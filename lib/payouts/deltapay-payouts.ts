@@ -11,6 +11,8 @@ import {
   sendEpsPayout,
   type EpsWithdrawalInput,
 } from "@/lib/payments/deltapay-wallet"
+import { EljayRequestError, eljayPayoutsEnabled, getEljayPayout, requestEljayPayout, type EljayPayout } from "@/lib/payments/eljay-payments"
+import { eljayPayoutTransactionStatus } from "@/lib/payments/eljay-payments-core"
 import { decryptPayoutDetails } from "@/lib/payout-crypto"
 import { checkEpsAccount } from "@/lib/payouts/eps-directory"
 import { createAdminClient } from "@/lib/supabase/admin"
@@ -39,6 +41,8 @@ interface PayoutRow {
   id: string
   org_id: string
   status: string
+  provider_reference?: string | null
+  provider_tracking_id?: string | null
   amount_cents: number
   /** TICK-350: flat payout fee snapshotted when the payout was requested. */
   payout_fee_cents: number | null
@@ -47,7 +51,17 @@ interface PayoutRow {
   provider_transaction_id: number | null
 }
 
-const PAYOUT_COLUMNS = "id, org_id, status, amount_cents, payout_fee_cents, currency, provider_rail, provider_transaction_id"
+const PAYOUT_COLUMNS =
+  "id, org_id, status, amount_cents, payout_fee_cents, currency, provider_rail, provider_transaction_id, provider_reference, provider_tracking_id"
+
+/** TICK-572: payouts sent through EljayPayments carry this on provider_reference. */
+const ELJAY_KEY_PREFIX = "eljay-payments-key:"
+const ELJAY_PAYOUT_PREFIX = "eljay-payments:"
+
+export function isEljayPayout(payout: { provider_reference?: string | null }): boolean {
+  const ref = payout.provider_reference ?? ""
+  return ref.startsWith(ELJAY_KEY_PREFIX) || ref.startsWith(ELJAY_PAYOUT_PREFIX)
+}
 
 /** What actually goes to the organiser: the payout less Ticketiv's payout fee. */
 export function payoutNetCents(payout: Pick<PayoutRow, "amount_cents" | "payout_fee_cents">): number {
@@ -80,6 +94,8 @@ async function loadPayout(admin: Admin, payoutId: string): Promise<PayoutRow | n
  * environment's own guards.
  */
 export async function deltaPayPayoutsAvailable(): Promise<boolean> {
+  // TICK-572: through EljayPayments, which holds the DeltaPay wallet settings.
+  if (eljayPayoutsEnabled()) return (await loadIntegrationConfig("deltapay_wallet"))?.enabled !== false
   if (!getDeltaPayWalletConfig().operational) return false
   return (await loadIntegrationConfig("deltapay_wallet"))?.enabled !== false
 }
@@ -105,7 +121,13 @@ async function primaryEpsDestination(admin: Admin, orgId: string) {
           : "The primary payout account number doesn't match its bank's format. Ask the organizer to re-add it.",
     }
   }
-  return { ok: true as const, agentId: check.destination.agentId, scheme: check.destination.scheme, accountNumber: check.accountNumber }
+  return {
+    ok: true as const,
+    provider: (data as { provider: string }).provider,
+    agentId: check.destination.agentId,
+    scheme: check.destination.scheme,
+    accountNumber: check.accountNumber,
+  }
 }
 
 export class PayoutSendError extends Error {}
@@ -126,6 +148,8 @@ export async function sendPayoutViaDeltaPay({ payoutId, actorId, note }: { payou
       `Blocked by unresolved reconciliation on ${block.blockedEvents.length} ended event${block.blockedEvents.length === 1 ? "" : "s"}.`,
     )
   }
+
+  if (eljayPayoutsEnabled()) return sendPayoutViaEljay(admin, payout, actorId, note)
 
   // A failed payout may still have reached DeltaPay (e.g. a timeout after it
   // accepted the transfer). Never send the same reference twice.
@@ -214,6 +238,130 @@ export async function sendPayoutViaDeltaPay({ payoutId, actorId, note }: { payou
   }
 }
 
+function eljayBody(payout: PayoutRow, destination: { provider: string; accountNumber: string }) {
+  return {
+    orgId: payout.org_id,
+    amountCents: payoutNetCents(payout),
+    feeCents: Math.max(0, Math.trunc(Number(payout.payout_fee_cents ?? 0))),
+    provider: destination.provider,
+    accountNumber: destination.accountNumber,
+  }
+}
+
+/**
+ * TICK-572: the same payout, sent through EljayPayments, which sends it on by
+ * DeltaPay and takes it off the organiser's balance in its own ledger.
+ * Ticketiv's E35 goes with it as the fee, so EljayPayments adds none.
+ *
+ *   The Idempotency-Key is written on the payout before the request goes, so
+ *   an unclear answer is settled by sending the same request again, which
+ *   EljayPayments answers with the payout it already has instead of a second
+ *   transfer.
+ */
+async function sendPayoutViaEljay(admin: Admin, payout: PayoutRow, actorId: string, note: string | null) {
+  if (payout.status === "failed" && isEljayPayout(payout) && payout.provider_tracking_id) {
+    let earlier: EljayPayout
+    try {
+      earlier = await getEljayPayout(payout.provider_tracking_id)
+    } catch {
+      throw new PayoutSendError("Couldn't check EljayPayments for an earlier transfer of this payout, so it wasn't sent again. Try again shortly.")
+    }
+    if (earlier.status !== "failed") {
+      await applyEljayPayoutUpdate(payout.id, earlier, "lookup", actorId)
+      throw new PayoutSendError("EljayPayments already has a transfer for this payout. Its status has been refreshed instead of sending again.")
+    }
+  }
+
+  const destination = await primaryEpsDestination(admin, payout.org_id)
+  if (!destination.ok) throw new PayoutSendError(destination.message)
+  if (payoutNetCents(payout) <= 0) throw new PayoutSendError("This payout is not more than the payout fee, so there is nothing to send.")
+
+  const key = `tkt-po-${payout.id}-${Date.now()}`
+  const { data: claimed, error: claimError } = await admin
+    .from("payouts")
+    .update({
+      status: "processing",
+      paid_at: null,
+      provider_rail: "deltapay",
+      provider_reference: `${ELJAY_KEY_PREFIX}${key}`,
+      provider_status: null,
+      provider_tracking_id: null,
+      provider_fee_cents: null,
+      failure_reason: null,
+      submitted_at: new Date().toISOString(),
+    } as never)
+    .eq("id", payout.id)
+    .eq("status", payout.status as "requested" | "failed")
+    .select("id")
+    .maybeSingle()
+  if (claimError) throw new PayoutSendError(claimError.message)
+  if (!claimed) throw new PayoutSendError("Payout status changed before it could be sent. Refresh and try again.")
+
+  try {
+    const sent = await requestEljayPayout({ idempotencyKey: key, ...eljayBody(payout, destination) })
+    await admin
+      .from("payouts")
+      .update({ provider_reference: `${ELJAY_PAYOUT_PREFIX}${sent.id}`, provider_tracking_id: sent.id, provider_status: sent.status } as never)
+      .eq("id", payout.id)
+    await audit(admin, payout, actorId, {
+      business_action: "eljay_payout_submitted",
+      previous_status: payout.status,
+      new_status: "processing",
+      amount_cents: payout.amount_cents,
+      payout_fee_cents: payout.payout_fee_cents ?? 0,
+      sent_cents: payoutNetCents(payout),
+      eljay_payout_id: sent.id,
+      eps_agent_id: destination.agentId,
+      note,
+    })
+    if (sent.status === "failed") await applyEljayPayoutUpdate(payout.id, sent, "lookup", actorId)
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "EljayPayments request failed"
+    const definite = error instanceof EljayRequestError && error.definite
+    if (definite) {
+      await admin.from("payouts").update({ status: "failed", failure_reason: reason, provider_status: "rejected" } as never).eq("id", payout.id).eq("status", "processing")
+    } else {
+      await admin.from("payouts").update({ failure_reason: "Submission outcome unknown — check status." } as never).eq("id", payout.id)
+    }
+    await audit(admin, payout, actorId, { business_action: "eljay_payout_submit_failed", reason, outcome_known: definite, note })
+    throw new PayoutSendError(definite ? `EljayPayments refused the payout: ${reason}` : "Couldn't confirm the payout reached EljayPayments. Use “Check status” before retrying.")
+  }
+}
+
+export async function applyEljayPayoutUpdate(
+  payoutId: string,
+  eljay: EljayPayout,
+  source: "callback" | "lookup",
+  actorId?: string | null,
+): Promise<PayoutUpdateResult> {
+  return applyDeltaPayPayoutUpdate({
+    payoutId,
+    status: eljayPayoutTransactionStatus(eljay.status),
+    transactionId: null,
+    amount: typeof eljay.amount_minor === "number" ? eljay.amount_minor / 100 : null,
+    source,
+    actorId,
+  })
+}
+
+/** Finance "Check status" for a payout sent through EljayPayments. */
+async function syncEljayPayout(admin: Admin, payout: PayoutRow, actorId: string): Promise<PayoutUpdateResult | "not_found"> {
+  const ref = payout.provider_reference ?? ""
+  if (ref.startsWith(ELJAY_PAYOUT_PREFIX) && payout.provider_tracking_id) {
+    return applyEljayPayoutUpdate(payout.id, await getEljayPayout(payout.provider_tracking_id), "lookup", actorId)
+  }
+  // The answer to the first request was lost: the same request again returns
+  // the payout EljayPayments already has, or sends it if it never arrived.
+  const destination = await primaryEpsDestination(admin, payout.org_id)
+  if (!destination.ok) return "not_found"
+  const sent = await requestEljayPayout({ idempotencyKey: ref.slice(ELJAY_KEY_PREFIX.length), ...eljayBody(payout, destination) })
+  await admin
+    .from("payouts")
+    .update({ provider_reference: `${ELJAY_PAYOUT_PREFIX}${sent.id}`, provider_tracking_id: sent.id, provider_status: sent.status } as never)
+    .eq("id", payout.id)
+  return applyEljayPayoutUpdate(payout.id, sent, "lookup", actorId)
+}
+
 export type PayoutUpdateResult = "paid" | "failed" | "processing" | "unchanged" | "ignored" | "amount_mismatch"
 
 /**
@@ -278,6 +426,9 @@ export async function applyDeltaPayPayoutUpdate(input: {
 
 /** Finance "Check DeltaPay status": look the transfer up by our reference. */
 export async function syncDeltaPayPayout(payoutId: string, actorId: string): Promise<PayoutUpdateResult | "not_found"> {
+  const admin = createAdminClient()
+  const row = await loadPayout(admin, payoutId)
+  if (row && isEljayPayout(row)) return syncEljayPayout(admin, row, actorId)
   const tx = await lookupPayoutTransaction(payoutId)
   if (!tx || tx.transactionId == null) return "not_found"
   if (tx.metadata && payoutIdFromReference(tx.metadata) !== payoutId) return "ignored"

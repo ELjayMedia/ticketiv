@@ -2,13 +2,14 @@ import { NextResponse } from "next/server"
 import * as Sentry from "@sentry/nextjs"
 
 import { completeVerifiedPayment, failPaymentAttempt } from "@/lib/payments"
-import { getEljayCharge, getEljayPaymentsConfig } from "@/lib/payments/eljay-payments"
+import { getEljayCharge, getEljayPaymentsConfig, getEljayPayout } from "@/lib/payments/eljay-payments"
 import {
   eljayChargeSettles,
   isEljayChargeReference,
   isEljayProvider,
   verifyEljaySignature,
 } from "@/lib/payments/eljay-payments-core"
+import { applyEljayPayoutUpdate } from "@/lib/payouts/deltapay-payouts"
 import { createAdminClient } from "@/lib/supabase/admin"
 
 /**
@@ -41,9 +42,12 @@ export async function POST(request: Request) {
   }
 
   const type = String(message.type ?? "")
+  if (type === "payout.paid" || type === "payout.failed") {
+    return handlePayoutMessage(String(message.payout_id ?? ""))
+  }
   const chargeId = String(message.charge_id ?? "")
   if ((type !== "charge.paid" && type !== "charge.failed") || !isEljayChargeReference(chargeId)) {
-    // Refund and payout messages are not used by Ticketiv yet; acknowledge them.
+    // Refund messages are not used: Ticketiv's own refund flow tracks them.
     return NextResponse.json({ ok: true, ignored: type || "unknown" })
   }
 
@@ -96,6 +100,27 @@ export async function POST(request: Request) {
   } catch (error) {
     Sentry.captureException(error, { tags: { area: "eljay-payments" }, extra: { chargeId } })
     // 500 so EljayPayments sends it again later.
+    return NextResponse.json({ error: "Unable to process message" }, { status: 500 })
+  }
+}
+
+/** payout.paid / payout.failed for an organiser payout sent through EljayPayments. */
+async function handlePayoutMessage(eljayPayoutId: string) {
+  if (!/^po_[0-9a-f]{24}$/.test(eljayPayoutId)) return NextResponse.json({ ok: true, ignored: "bad_payout_id" })
+  const admin = createAdminClient()
+  const { data: payout, error } = await admin
+    .from("payouts")
+    .select("id")
+    .eq("provider_tracking_id", eljayPayoutId)
+    .maybeSingle<{ id: string }>()
+  if (error) return NextResponse.json({ error: "Unable to load payout" }, { status: 500 })
+  if (!payout) return NextResponse.json({ ok: true, ignored: "unknown_payout" })
+  try {
+    // Read it back: the message only says which payout to look at.
+    const result = await applyEljayPayoutUpdate(payout.id, await getEljayPayout(eljayPayoutId), "callback")
+    return NextResponse.json({ ok: true, result })
+  } catch (cause) {
+    Sentry.captureException(cause, { tags: { area: "eljay-payments" }, extra: { eljayPayoutId } })
     return NextResponse.json({ error: "Unable to process message" }, { status: 500 })
   }
 }
