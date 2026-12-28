@@ -245,6 +245,14 @@ describe("Supabase middleware session recovery", () => {
     expect(mocks.createServerClient).not.toHaveBeenCalled()
   })
 
+  it("lets EljayPayments reach its signed message route (TICK-572)", async () => {
+    const response = await updateSession(new NextRequest("https://ticketiv.app/api/payments/eljay", { method: "POST" }))
+
+    expect(response.status).toBe(200)
+    expect(response.headers.get("location")).toBeNull()
+    expect(mocks.createServerClient).not.toHaveBeenCalled()
+  })
+
   it("keeps other integration paths behind the session check", async () => {
     await updateSession(new NextRequest("https://ticketiv.app/api/integrations/payments/paystack/webhook/extra", { method: "POST" }))
     expect(mocks.createServerClient).toHaveBeenCalled()
