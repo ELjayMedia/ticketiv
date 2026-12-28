@@ -85,14 +85,10 @@ MoMo Collections is implemented end-to-end and works on sandbox today
    - `MOMO_CALLBACK_URL=https://<app>/api/payments/momo/callback`
 3. **Currency:** Collections amounts are whole **SZL** units. The create route
    **refuses** an order whose total is not a whole Lilangeni amount rather than
-   rounding it (`momoAcceptsAmountCents`). Rounding was the previous behaviour
-   and it is a money bug: `fn_compute_order_money` adds a rounded basis-point
-   platform fee, so a SZL 99.00 ticket with a 6.5% buyer-paid fee bills 10,544
-   cents — `Math.round(10544/100)` charges SZL 105 against an order recording
-   SZL 105.44, and no provider settlement can ever reconcile against it. If
-   buyer-paid percentage fees are enabled for an SZL event, price the tickets so
-   the **buyer total** lands on whole Lilangeni, or MoMo will decline the order
-   at the point of payment.
+   rounding it (`momoAcceptsAmountCents`). Buyers pay the ticket price after
+   any applicable discount; the platform fee comes out of the organiser's
+   share. If the resulting buyer total is not a whole Lilangeni (for example,
+   SZL 99.50), MoMo refuses it rather than collecting a mismatched amount.
 4. **Completion model:** two paths, both idempotent and converging on
    `completeVerifiedPayment`:
    - **Poll** — client calls `GET /api/payments/momo/status?referenceId=…`.

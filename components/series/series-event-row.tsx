@@ -1,11 +1,9 @@
 import Link from "next/link"
-import { format } from "date-fns"
-import { DEFAULT_EVENT_TIME_ZONE, formatEventClock, formatInTimeZone } from "@ticketiv/shared"
+import { DEFAULT_EVENT_TIME_ZONE, formatEventClock, formatInTimeZone, formatPrice } from "@ticketiv/shared"
 
 import { Card } from "@/components/quiet/ui/card"
 import { Icon } from "@/components/quiet/ui/icon"
 import { cn } from "@/lib/cn"
-import { formatCurrency } from "@/lib/pricing"
 import { formatMultiDayPill } from "@/lib/series/date-range"
 import type { SeriesDetailEvent } from "@/lib/data/public/series"
 
@@ -46,7 +44,9 @@ export function SeriesEventRow({ event, past = false }: SeriesEventRowProps) {
           </div>
           {event.min_price_cents != null && !past && (
             <p className="text-[13px] font-semibold text-ink">
-              From {formatCurrency(event.min_price_cents, event.currency)}
+              {event.min_price_cents === 0
+                ? formatPrice(0, event.currency)
+                : `From ${formatPrice(event.min_price_cents, event.currency, { decimals: event.min_price_cents % 100 !== 0 })}`}
             </p>
           )}
         </div>
