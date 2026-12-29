@@ -25,8 +25,12 @@ const tickets: Ticket[] = await getUserTickets(userId)
 
 ## 2. Pricing Engine & Order Adjustments
 
-### Frontend Enhancement
-The UI now includes a **Pricing Engine Layer** in `lib/pricing.ts` that maps to:
+### Historical pricing sketch (not used by current checkout)
+Do not use the legacy buyer-fee examples below in application code. Checkout
+uses server-side order totals and applies eligible discounts there; the
+platform fee is deducted from the organiser's share. For display use
+`@ticketiv/shared`'s minor-unit `formatPrice`. The tables below are still
+useful for understanding the server-side adjustments:
 
 - `order_adjustments` - Fees, discounts, taxes applied to orders
 - `price_rules` - Reusable pricing rules (discounts, fees)
@@ -95,7 +99,7 @@ This allows "demo mode" to become real data with feature constraints rather than
 
 ## 4. Order Creation Flow
 
-### Updated Flow with Adjustments
+### Historical illustration (not an implementation recipe)
 
 \`\`\`typescript
 // 1. Calculate pricing with adjustments

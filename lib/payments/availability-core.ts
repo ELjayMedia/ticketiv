@@ -16,9 +16,9 @@ for (const id of CHECKOUT_PROVIDERS) {
 
 /**
  * MoMo Collections `requesttopay` takes an amount in whole SZL — the API has no
- * minor unit. Orders are integer cents, and buyer totals routinely are not a
- * round major unit: `fn_compute_order_money` adds a rounded basis-point platform
- * fee, so a SZL 99.00 ticket with a 6.5% buyer-paid fee bills 10,544 cents.
+ * minor unit. Orders are integer cents, and a ticket price or applicable
+ * discount can leave a fractional total: for example SZL 99.50 is 9,950 cents.
+ * The organiser pays the platform fee; it is not added to the buyer total.
  *
  * Rounding that to the nearest whole SZL would charge an amount the order does
  * not record, leaving `orders.total_cents` disagreeing with what the provider
