@@ -1,10 +1,7 @@
-// TICK-175 — this is the legacy client-side preview calculator (only
-// formatCurrency is consumed in the app today). It operates on a decimal
-// "price" + optional absorb_fees shape, which is NOT the DB TicketTypeRecord
-// (that stores price_cents and has no absorb_fees column). Decoupled into a
-// local interface so the dead preview math doesn't drag a wrong type onto the
-// DB record. See docs/TYPE_BURNDOWN.md — the cents-vs-units semantics need a
-// product decision before this module is wired to real checkout.
+// Historical buyer-fee preview retained for its regression tests only.
+// Do not use in application code: checkout amounts are decided server-side.
+// Use @ticketiv/shared formatPrice for minor-unit display and
+// lib/fees/platform-fee for organiser fee previews.
 export interface PricingTicketType {
   id: string
   price: number

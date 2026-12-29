@@ -32,6 +32,18 @@ const eslintConfig = [
       "react/no-unescaped-entities": "warn",
     },
   },
+  {
+    files: ["**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"],
+    ignores: ["lib/__tests__/pricing.test.ts"],
+    rules: {
+      "no-restricted-imports": ["error", {
+        patterns: [{
+          regex: "(^|/)lib/pricing(?:[.][cm]?[jt]sx?)?$",
+          message: "Legacy buyer-fee preview only. Use @ticketiv/shared for display and lib/fees/platform-fee for organiser fee previews.",
+        }],
+      }],
+    },
+  },
 ]
 
 export default eslintConfig
