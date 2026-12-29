@@ -7,6 +7,7 @@ export const RECOVERY_PATH = "/reset-password"
 
 export type AuthLinkErrorCode =
   | "auth_callback_failed"
+  | "eljay_id_unavailable"
   | "email_confirmation_failed"
   | "missing_auth_code"
   | "profile_bootstrap_failed"
@@ -14,6 +15,7 @@ export type AuthLinkErrorCode =
 
 const MESSAGES: Record<AuthLinkErrorCode, string> = {
   auth_callback_failed: "That sign-in link could not be completed. Please log in again.",
+  eljay_id_unavailable: "ELJAY ID sign-in isn't available right now. Please try again in a moment.",
   email_confirmation_failed: "That confirmation link is invalid or has expired. Please request a new one.",
   missing_auth_code: "That sign-in link is incomplete. Please log in again.",
   profile_bootstrap_failed: "You are signed in, but we could not load your account. Please try again.",

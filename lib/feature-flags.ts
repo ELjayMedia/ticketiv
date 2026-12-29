@@ -20,6 +20,7 @@ export type { FeatureScope } from "@/lib/feature-flags-core"
  */
 
 export type PlatformFeatureKey =
+  | "eljay_id_login_enabled"
   | "guestlist_enabled"
   | "notifications_enabled"
   | "series_enabled"

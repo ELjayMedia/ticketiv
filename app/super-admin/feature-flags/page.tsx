@@ -12,6 +12,10 @@ export const dynamic = "force-dynamic"
 
 /** What each flag controls in the app. Flags missing here show as "not checked yet". */
 const FLAG_INFO: Record<string, FlagInfo> = {
+  eljay_id_login_enabled: {
+    label: "ELJAY ID sign-in",
+    appliesTo: "the login and sign-up pages, which show Continue with ELJAY ID in place of Ticketiv's own forms. Switch it off to bring the old forms back",
+  },
   pos_enabled: { label: "Box office (POS)", appliesTo: "the box-office sales screen organisers use at the door" },
   resale_enabled: {
     label: "Ticket resale",
