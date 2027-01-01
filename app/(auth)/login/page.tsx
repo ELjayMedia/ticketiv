@@ -1,4 +1,5 @@
 import Link from "next/link"
+import { ExistingAccountLogin } from "@/components/auth/existing-account-login"
 import { EljayIdSignIn } from "@/components/auth/eljay-id-sign-in"
 import { LoginForm } from "@/components/auth/login-form"
 import { Logo } from "@/components/Logo"
@@ -17,7 +18,7 @@ function paramGetter(params: SearchParams) {
 export default async function LoginPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = paramGetter(await searchParams)
   const notice = params.get("message") === "password-reset" ? "Password updated. Log in with your new password." : null
-  // ELJAY ID replaces the form while its flag is on; the form stays as the backup (EID-33).
+  // While the flag is on ELJAY ID comes first; accounts made on Ticketiv still log in with the form (EID-33).
   const eljayId = await isFeatureEnabled("eljay_id_login_enabled")
 
   return (
@@ -40,7 +41,10 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           <p className="mt-3 text-[14px] leading-6 text-ink-3">Enter your email or cellphone number and your password.</p>
           <div className="mt-8">
             {eljayId ? (
-              <EljayIdSignIn mode="login" next={requestedNext(params)} error={authLinkErrorMessage(params.get("error"))} notice={notice} />
+              <>
+                <EljayIdSignIn mode="login" next={requestedNext(params)} error={authLinkErrorMessage(params.get("error"))} notice={notice} />
+                <ExistingAccountLogin next={requestedNext(params)} defaultOpen={Boolean(notice)} />
+              </>
             ) : (
               <LoginForm next={requestedNext(params)} linkError={authLinkErrorMessage(params.get("error"))} notice={notice} />
             )}
