@@ -67,6 +67,7 @@ vi.mock("@/lib/supabase/admin", () => {
 import {
   approveRefundAction,
   changeBuyerEmailAction,
+  issueReplacementTicketAction,
   pauseSalesAction,
   reissueTicketAction,
   replyToCaseAction,
@@ -101,6 +102,45 @@ function form(values: Record<string, string>) {
   for (const [k, v] of Object.entries(values)) data.set(k, v)
   return data
 }
+
+describe("replacement ticket after a refund", () => {
+  const values = { orderId: ORDER, orderItemId: ITEM, reason: "Part refund agreed, keeps the seat", toEmail: "" }
+  const NEW_ORDER = "44444444-4444-4444-8444-444444444444"
+  beforeEach(() => {
+    mocks.rpc.mockReset()
+    mocks.deliver.mockReset()
+    mocks.ticketTokenConfigured.mockReturnValue(true)
+    mocks.rows = { order_items: { id: ITEM, order_id: ORDER } }
+  })
+
+  it("is the owner's alone", async () => {
+    for (const role of ["support_admin", "finance_admin", "event_ops_admin", "read_only_admin"]) {
+      mocks.context = { ...mocks.context, role }
+      expect((await issueReplacementTicketAction(IDLE_RESULT, form(values))).status, role).toBe("error")
+    }
+    expect(mocks.rpc).not.toHaveBeenCalled()
+  })
+
+  it("issues the ticket and delivers the new order, not the refunded one", async () => {
+    mocks.context = { ...mocks.context, role: "super_admin" }
+    mocks.rpc.mockResolvedValue({ data: [{ new_order_id: NEW_ORDER, new_order_item_id: ITEM, new_ticket_code: "ABCD-EFGH" }], error: null })
+    mocks.deliver.mockResolvedValue([{ channel: "email", status: "sent" }])
+    const result = await issueReplacementTicketAction(IDLE_RESULT, form({ ...values, toEmail: "New@Example.com" }))
+    expect(result).toEqual({ status: "done", message: "New ticket ABCD-EFGH issued on order 44444444. Sent by email." })
+    expect(mocks.rpc).toHaveBeenCalledWith("admin_issue_replacement_ticket", {
+      p_order_item_id: ITEM, p_actor_id: mocks.context.user.id, p_reason: values.reason, p_recipient_email: "new@example.com",
+    })
+    expect(mocks.deliver).toHaveBeenCalledWith(NEW_ORDER, { force: true })
+  })
+
+  it("explains a refusal and sends nothing", async () => {
+    mocks.context = { ...mocks.context, role: "super_admin" }
+    mocks.rpc.mockResolvedValue({ data: null, error: { message: "sold_out" } })
+    const result = await issueReplacementTicketAction(IDLE_RESULT, form(values))
+    expect(result).toEqual({ status: "error", message: "No new ticket was issued: this ticket type is sold out." })
+    expect(mocks.deliver).not.toHaveBeenCalled()
+  })
+})
 
 describe("console rules", () => {
   it("reads what support typed", () => {

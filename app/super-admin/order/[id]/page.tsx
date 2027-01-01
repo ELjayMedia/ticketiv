@@ -6,6 +6,7 @@ import {
   approveRefundAction,
   changeBuyerEmailAction,
   declineRefundAction,
+  issueReplacementTicketAction,
   reissueTicketAction,
   requestRefundAction,
   resendTicketsAction,
@@ -43,6 +44,7 @@ export default async function AdminOrderPage({
   const openResend = Boolean(fromCase && !resendBlocker && canDo("resend_tickets", role))
   const lock = (action: Parameters<typeof canDo>[0]) => (canDo(action, role) ? undefined : LOCKED)
   const reissuable = order.items.filter((item) => item.status === "issued" && !item.checkedInAt && item.code)
+  const refunded = order.items.filter((item) => item.status === "refunded")
   const hidden = { orderId: order.id }
 
   return (
@@ -220,6 +222,32 @@ export default async function AdminOrderPage({
                         type: "select",
                         defaultValue: reissuable[0].id,
                         options: reissuable.map((item) => ({ value: item.id, label: `${item.typeName} · ${item.code}` })),
+                      },
+                    ]}
+                  />
+                ) : null}
+                {refunded.length ? (
+                  <GuardedAction
+                    label="Issue a new ticket"
+                    hint="Free replacement for a refunded ticket"
+                    action={issueReplacementTicketAction}
+                    hidden={hidden}
+                    lockedReason={canDo("issue_replacement_ticket", role) ? undefined : "Only the owner issues new tickets"}
+                    explain="Gives the person a free ticket of the same type on a new order and sends it to them. The refunded ticket stays void and no money moves. Each refunded ticket can be replaced once, if there is still room."
+                    fields={[
+                      {
+                        name: "orderItemId",
+                        label: "Refunded ticket",
+                        type: "select",
+                        defaultValue: refunded[0].id,
+                        options: refunded.map((item) => ({ value: item.id, label: `${item.typeName} · ${item.code ?? "no code"}` })),
+                      },
+                      {
+                        name: "toEmail",
+                        label: "Give it to a different email (optional)",
+                        type: "email",
+                        placeholder: order.buyerEmail ?? "buyer@example.com",
+                        hint: "Leave empty to give it to the buyer on this order.",
                       },
                     ]}
                   />

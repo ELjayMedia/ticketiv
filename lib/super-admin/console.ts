@@ -28,6 +28,7 @@ export type ConsoleAction =
   | "resend_tickets"
   | "change_buyer_email"
   | "reissue_ticket"
+  | "issue_replacement_ticket"
   | "request_refund"
   | "send_password_reset"
   | "sign_out_everywhere"
@@ -56,6 +57,8 @@ export const CONSOLE_ACTION_ROLES: Record<ConsoleAction, AdminRoleTier[]> = {
   resend_tickets: ["super_admin", "support_admin", "event_ops_admin"],
   change_buyer_email: ["super_admin", "support_admin"],
   reissue_ticket: ["super_admin", "support_admin", "event_ops_admin"],
+  // A free new ticket after a refund: only the owner gives one.
+  issue_replacement_ticket: ["super_admin"],
   request_refund: ["super_admin", "support_admin", "finance_admin"],
   send_password_reset: ["super_admin", "support_admin"],
   sign_out_everywhere: ["super_admin", "support_admin"],
@@ -99,6 +102,7 @@ export const REASON_REQUIRED: ReadonlySet<ConsoleAction> = new Set([
   "resend_tickets",
   "change_buyer_email",
   "reissue_ticket",
+  "issue_replacement_ticket",
   "request_refund",
   "send_password_reset",
   "sign_out_everywhere",
