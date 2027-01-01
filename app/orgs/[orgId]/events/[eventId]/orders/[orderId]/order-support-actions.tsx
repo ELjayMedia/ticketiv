@@ -61,13 +61,14 @@ export function OrderSupportActions({
     if (!reason?.trim()) return
 
     const label = amountCents === itemPriceCents ? "full" : "partial"
-    if (!confirm(`Submit a ${label} refund of ${currency} ${(amountCents / 100).toFixed(2)} to Paystack?`)) return
+    if (!confirm(`Submit a ${label} refund of ${currency} ${(amountCents / 100).toFixed(2)} to Paystack? The ticket stops working, even if only part of the price is refunded.`)) return
 
     setBusy(true)
     setError("")
     try {
       const result = await initiateRefundAction(orgId, eventId, orderItemId, amountCents, reason)
-      if ("heldForReview" in result && result.heldForReview) setError(result.message)
+      if (!result.ok) setError(result.error)
+      else if ("heldForReview" in result && result.heldForReview) setError(result.message)
       router.refresh()
     } catch (e: any) {
       setError(e?.message ?? "Failed to submit refund")

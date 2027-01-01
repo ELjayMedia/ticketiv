@@ -73,7 +73,10 @@ async function requireRefundAccess(
     .maybeSingle()
   if (!order) throw new Error("Order not found")
 
-  const { data: paymentRows } = await supabase
+  // Payments and refunds are not readable with an organiser session (RLS);
+  // the role, event and order were checked above.
+  const admin = createAdminClient()
+  const { data: paymentRows } = await admin
     .from("payments")
     .select("id, provider")
     .eq("order_id", orderId)
@@ -81,7 +84,7 @@ async function requireRefundAccess(
   const paymentIds = payments.map((payment) => payment.id)
   if (paymentIds.length === 0) throw new Error("Order has no payment")
 
-  const { data: refund } = await supabase
+  const { data: refund } = await admin
     .from("refunds")
     .select("id, payment_id, status, provider_ref, provider_payload")
     .eq("id", refundId)

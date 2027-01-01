@@ -774,6 +774,17 @@
       "arguments": "p_org_ids uuid[]",
       "securityDefiner": true,
       "searchPathPinned": true
+    },
+    {
+      "name": "admin_issue_replacement_ticket",
+      "schema": "public",
+      "grantees": [
+        "postgres",
+        "service_role"
+      ],
+      "arguments": "p_order_item_id uuid, p_actor_id uuid, p_reason text, p_recipient_email text",
+      "securityDefiner": true,
+      "searchPathPinned": true
     }
   ]
 }

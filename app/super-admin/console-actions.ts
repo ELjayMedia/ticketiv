@@ -222,6 +222,51 @@ export async function reissueTicketAction(_prev: ConsoleActionResult, formData: 
   return done(`New ticket code ${newCode}. The old code no longer scans. ${outcome.text}`)
 }
 
+const REPLACEMENT_PROBLEMS: Record<string, string> = {
+  owner_required: "Only the owner can issue a new ticket.",
+  ticket_not_refunded: "Only refunded tickets can be replaced. For a valid ticket, use Reissue a ticket.",
+  ticket_already_replaced: "This ticket already has a replacement. Search the buyer's email to find it.",
+  event_closed: "The event is over or cancelled, so no new ticket can be issued.",
+  sold_out: "No new ticket was issued: this ticket type is sold out.",
+  seat_taken: "No new ticket was issued: the seat has been sold to someone else.",
+}
+
+/** Owner only: a free new ticket for someone whose ticket was voided by a refund. */
+export async function issueReplacementTicketAction(_prev: ConsoleActionResult, formData: FormData): Promise<ConsoleActionResult> {
+  const g = await gate("issue_replacement_ticket", formData)
+  if (!g.ok) return g.error
+  const orderId = field(formData, "orderId")
+  const orderItemId = field(formData, "orderItemId")
+  if (!isUuid(orderId) || !isUuid(orderItemId)) return fail("Ticket not found.")
+  const rawTo = field(formData, "toEmail")
+  const toEmail = rawTo ? normalizeEmail(rawTo) : null
+  if (rawTo && !toEmail) return fail("That email address doesn't look right.")
+
+  const { data: item } = await g.admin.from("order_items").select("id, order_id").eq("id", orderItemId).maybeSingle()
+  if (!item || item.order_id !== orderId) return fail("Ticket not found on this order.")
+  if (!isTicketTokenConfigured()) return fail(`No ticket was issued. ${SECURE_LINKS_UNAVAILABLE.text}`)
+
+  // One transaction: checks the owner again, the quota and the seat, issues
+  // the ticket and writes the audit row.
+  const db = g.admin as unknown as { rpc: (fn: string, args: Record<string, unknown>) => any }
+  const { data, error } = await db.rpc("admin_issue_replacement_ticket", {
+    p_order_item_id: orderItemId,
+    p_actor_id: g.context.user.id,
+    p_reason: g.reason,
+    p_recipient_email: toEmail,
+  })
+  const issued = data?.[0]
+  if (error || !issued) {
+    const known = Object.keys(REPLACEMENT_PROBLEMS).find((key) => error?.message?.includes(key))
+    return fail(known ? REPLACEMENT_PROBLEMS[known] : `Couldn't issue the ticket: ${error?.message ?? "unknown error"}`)
+  }
+
+  const outcome = describeDelivery(await deliverTicketsForOrder(issued.new_order_id, { force: true }))
+  revalidateOrder(orderId)
+  revalidateOrder(issued.new_order_id)
+  return done(`New ticket ${issued.new_ticket_code} issued on order ${issued.new_order_id.slice(0, 8).toUpperCase()}. ${outcome.text}`)
+}
+
 export async function requestRefundAction(_prev: ConsoleActionResult, formData: FormData): Promise<ConsoleActionResult> {
   const g = await gate("request_refund", formData)
   if (!g.ok) return g.error
