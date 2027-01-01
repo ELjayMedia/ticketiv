@@ -5,12 +5,20 @@ import * as Sentry from "@sentry/nextjs"
 
 import { APP_URL } from "@/lib/env"
 import { notifyPaymentFailed } from "@/lib/notifications"
-import { assertPaymentProviderAvailableForOrder } from "@/lib/payments/availability"
+import { assertPaymentProviderAvailableForEvent, assertPaymentProviderAvailableForOrder } from "@/lib/payments/availability"
 import { createDeltaPayHostedSession } from "@/lib/payments/deltapay"
+import { createEljayCharge, getEljayPaymentsConfig } from "@/lib/payments/eljay-payments"
+import { isEljayProvider } from "@/lib/payments/eljay-payments-core"
 import {
   createPaymentChannelUnavailableError,
   reportPaymentChannelUnavailable,
 } from "@/lib/payments/errors"
+import {
+  isHeldForRefund,
+  isSoldOutBeforePaymentError,
+  reportPaymentHeldForRefund,
+  SOLD_OUT_BEFORE_PAYMENT_MESSAGE,
+} from "@/lib/payments/held-for-refund"
 import { drainPaymentOutbox } from "@/lib/payments/outbox"
 import { assertPaystackCheckoutAmount } from "@/lib/payments/paystack-checkout-amount"
 import { getPaystackSettings, resolvePaystackKeyMode } from "@/lib/payments/paystack-config"
@@ -33,6 +41,7 @@ type LiveOrder = {
   subtotal_cents?: number | null
   platform_fee_cents?: number | null
   processor_fee_cents?: number | null
+  organizer_net_cents?: number | null
 }
 
 type PaystackInitializeResponse = {
@@ -51,6 +60,12 @@ export interface CreatePaymentAttemptInput {
   returnUrl?: string | null
   /** Optional ISO country code to match against routing rules. */
   countryCode?: string | null
+  /**
+   * Resale and waitlist checkouts (TICK-465). Their `payments` row exists
+   * before the buyer pays and their order has no items until it is settled, so
+   * the caller supplies the payment to bind and the ticket type being bought.
+   */
+  special?: { paymentId: string; eventId: string; ticketTypeId: string }
 }
 
 /** Paystack references only allow alphanumerics plus `-`, `.` and `=`. */
@@ -111,7 +126,10 @@ async function getCompletableOrder(orderId: string) {
   // `fn_complete_order_payment` is idempotent and can report an already-paid
   // order. Let duplicate verified callbacks reach that RPC instead of rejecting
   // them before the transaction can perform its duplicate check.
-  if (loaded.order.status !== "pending" && loaded.order.status !== "paid") {
+  // A "failed" order is let through too: fn_complete_order_payment answers a
+  // replay of a payment it already held for refund (TICK-546) and refuses
+  // anything else from that status itself.
+  if (loaded.order.status !== "pending" && loaded.order.status !== "paid" && loaded.order.status !== "failed") {
     throw new Error(`Order cannot accept payment completion from status: ${loaded.order.status}`)
   }
   return loaded
@@ -242,6 +260,45 @@ async function initializeDeltaPayTransaction(
   }
 }
 
+async function initializeEljayCharge(
+  order: LiveOrder,
+  provider: "paystack" | "deltapay",
+  attemptReference: string,
+  returnUrl?: string | null,
+) {
+  if (provider === "paystack") assertPaystackCheckoutAmount(order.total_cents, order.currency)
+  if (provider === "deltapay" && order.currency.toUpperCase() !== "SZL") {
+    throw createPaymentChannelUnavailableError("provider_rejected_initialization", {
+      provider,
+      orderId: order.id,
+      currency: order.currency,
+      providerMessage: "DeltaPay Hosted Checkout requires SZL",
+    })
+  }
+  try {
+    return await createEljayCharge({
+      order,
+      provider,
+      callbackUrl: returnUrl ?? `${APP_URL}/orders/${order.id}/confirmation`,
+      idempotencyKey: attemptReference,
+    })
+  } catch (cause) {
+    const error = createPaymentChannelUnavailableError("provider_rejected_initialization", {
+      provider,
+      orderId: order.id,
+      currency: order.currency,
+      amountMinor: order.total_cents,
+      providerMessage: cause instanceof Error ? cause.message : "Unable to start the EljayPayments checkout",
+    })
+    reportPaymentChannelUnavailable(error)
+    Sentry.captureException(cause, {
+      tags: { area: "payment-initialization", provider, via: "eljay-payments" },
+      extra: { correlationId: error.correlationId, orderId: order.id, currency: order.currency },
+    })
+    throw error
+  }
+}
+
 async function getOrderAllowedProviders(orderId: string): Promise<string[]> {
   const admin = createAdminClient()
   const { data, error } = await admin
@@ -288,7 +345,11 @@ export async function createPaymentAttempt(input: CreatePaymentAttemptInput) {
     allowedProviders,
   })
   assertProvider(provider)
-  await assertPaymentProviderAvailableForOrder(order.id, provider)
+  if (input.special) {
+    await assertPaymentProviderAvailableForEvent(input.special.eventId, provider, [input.special.ticketTypeId])
+  } else {
+    await assertPaymentProviderAvailableForOrder(order.id, provider)
+  }
   const { count, error: countError } = await supabase.from("payment_attempts").select("id", { count: "exact", head: true }).eq("order_id", order.id)
 
   if (countError) {
@@ -298,21 +359,34 @@ export async function createPaymentAttempt(input: CreatePaymentAttemptInput) {
 
   const extRef = buildProviderPaymentReference(provider, order.id, randomUUID())
   const attemptNo = (count ?? 0) + 1
-  const paystackPayload = provider === "paystack"
+  // TICK-572: behind ELJAY_PAYMENTS_ENABLED (UAT only), ordinary checkouts by
+  // Paystack or DeltaPay go through EljayPayments. Resale and waitlist keep
+  // their own path. The attempt keeps the processor as its provider and the
+  // EljayPayments charge id as its reference.
+  const viaEljay = !input.special && isEljayProvider(provider) && getEljayPaymentsConfig().enabled
+  const eljayCharge = viaEljay
+    ? await initializeEljayCharge(order, provider as "paystack" | "deltapay", extRef, returnUrl)
+    : null
+  const paystackPayload = provider === "paystack" && !viaEljay
     ? await initializePaystackTransaction(order, extRef, returnUrl)
     : null
-  const deltaPayPayload = provider === "deltapay"
+  const deltaPayPayload = provider === "deltapay" && !viaEljay
     ? await initializeDeltaPayTransaction(order, extRef, returnUrl)
     : null
-  const providerPayload = paystackPayload ?? deltaPayPayload
-  const providerReference = paystackPayload?.reference ?? deltaPayPayload?.checkout_session_id ?? extRef
-  const checkoutUrl = paystackPayload?.authorization_url ?? deltaPayPayload?.checkout_url ?? null
+  const providerPayload = eljayCharge
+    ? { via: "eljay-payments", charge_id: eljayCharge.id, processor: eljayCharge.processor }
+    : paystackPayload ?? deltaPayPayload
+  const providerReference =
+    eljayCharge?.id ?? paystackPayload?.reference ?? deltaPayPayload?.checkout_session_id ?? extRef
+  const checkoutUrl =
+    eljayCharge?.authorization_url ?? paystackPayload?.authorization_url ?? deltaPayPayload?.checkout_url ?? null
   const accessCode = paystackPayload?.access_code ?? null
 
   const { data: attempt, error: attemptError } = await supabase
     .from("payment_attempts")
     .insert({
       order_id: order.id,
+      payment_id: input.special?.paymentId ?? null,
       provider,
       attempt_no: attemptNo,
       status: "pending",
@@ -329,6 +403,7 @@ export async function createPaymentAttempt(input: CreatePaymentAttemptInput) {
 
   if (attemptError || !attempt) {
     console.error("Failed to create payment attempt", attemptError)
+    if (isSoldOutBeforePaymentError(attemptError)) throw new Error(SOLD_OUT_BEFORE_PAYMENT_MESSAGE)
     throw new Error("Unable to create payment attempt")
   }
 
@@ -379,11 +454,17 @@ export async function completeVerifiedPayment(input: CompleteVerifiedPaymentInpu
 
   await drainPaymentOutbox()
 
+  const heldForRefund = await isHeldForRefund(supabase, data.completed_order_id, data.issued_item_count)
+  if (heldForRefund && !data.already_completed) {
+    reportPaymentHeldForRefund({ orderId: data.completed_order_id, paymentId: data.completed_payment_id, provider: input.provider })
+  }
+
   return {
     paymentId: data.completed_payment_id,
     orderId: data.completed_order_id,
     alreadyCompleted: data.already_completed,
     issuedItemCount: data.issued_item_count,
+    heldForRefund,
   }
 }
 

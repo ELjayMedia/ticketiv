@@ -9,10 +9,11 @@ const ERROR_COPY: Record<string, string> = {
   no_payout_account: "Add a payout account before requesting a payout.",
   payout_in_progress: "You already have a payout in progress. Wait for it to settle first.",
   funds_held_until_event:
-    "Part of that amount is ticket money for a show that hasn't happened yet. It becomes payable after the settlement wait once the show is over.",
+    "Part of that amount is ticket money for a show that hasn't happened yet. It becomes payable once the show is over.",
   funds_pending_settlement:
-    "Part of that amount is from a show that is over but still inside the settlement wait. Try again once the wait has passed.",
-  insufficient_balance: "That amount is more than your settled payable balance.",
+    "Part of that amount is from a show that is over but still inside a settlement wait set for your account. Try again once the wait has passed.",
+  insufficient_balance: "That amount is more than your payable balance.",
+  amount_below_payout_fee: "The amount must be more than the payout fee.",
 }
 
 function describe(message: string): string {

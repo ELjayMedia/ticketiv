@@ -1,5 +1,7 @@
 "use server"
 
+import { asCurrency } from "@/lib/currency"
+import type { Currency } from "@ticketiv/shared"
 import { createClient } from "@/lib/supabase/server"
 
 export type SeriesDetailEvent = {
@@ -14,7 +16,7 @@ export type SeriesDetailEvent = {
   event_format: "single_day" | "multi_day"
   venue: { id: string; name: string; slug: string | null; city: string | null } | null
   min_price_cents: number | null
-  currency: string
+  currency: Currency
 }
 
 export type SeriesDetailData = {
@@ -85,7 +87,7 @@ export async function getSeriesBySlug(slug: string): Promise<SeriesDetailData | 
   const events: SeriesDetailEvent[] = rawEvents.map((e) => {
     const priced = (e.ticket_types ?? []).filter((t) => typeof t.price_cents === "number")
     const minPrice = priced.length > 0 ? Math.min(...priced.map((t) => t.price_cents as number)) : null
-    const currency = (e.ticket_types ?? []).find((t) => t.currency)?.currency ?? "SZL"
+    const currency = asCurrency((e.ticket_types ?? []).find((t) => t.currency)?.currency)
     return {
       id: e.id,
       slug: e.slug,

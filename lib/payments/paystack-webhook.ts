@@ -9,9 +9,11 @@ import { evaluatePaystackWebhookOutcome } from "@/lib/payments-math"
 import { getPaystackSettings } from "@/lib/payments/paystack-config"
 import { isPaystackRefundEvent } from "@/lib/payments/paystack-refund-core"
 import { handlePaystackRefundWebhook } from "@/lib/payments/paystack-refunds"
+import { isHeldForRefund, reportPaymentHeldForRefund } from "@/lib/payments/held-for-refund"
 import { drainPaymentOutbox } from "@/lib/payments/outbox"
 import { completeSpecialCheckoutFromWebhook } from "@/lib/payments/special-checkout"
 import { createAdminClient } from "@/lib/supabase/admin"
+import { isEljayPaystackEvent } from "@/lib/payments/eljay-payments-core"
 
 interface WebhookOrder {
   id: string
@@ -110,11 +112,18 @@ async function completePrimaryCheckout(order: WebhookOrder, reference: string, p
   // an entry left behind by an earlier failed send needs another attempt.
   await drainPaymentOutbox()
 
+  // TICK-546: the show sold out before this payment arrived; nothing issued.
+  const heldForRefund = await isHeldForRefund(admin, data.completed_order_id, data.issued_item_count)
+  if (heldForRefund && !data.already_completed) {
+    reportPaymentHeldForRefund({ orderId: data.completed_order_id, paymentId: data.completed_payment_id, provider: "paystack" })
+  }
+
   return {
     paymentId: data.completed_payment_id,
     orderId: data.completed_order_id,
     alreadyCompleted: data.already_completed,
     issuedItemCount: data.issued_item_count,
+    heldForRefund,
   }
 }
 
@@ -122,6 +131,13 @@ export async function completeTrustedPaystackWebhook(payload: WebhookPayload) {
   const eventType = String(payload.event ?? "")
   if (isPaystackRefundEvent(eventType)) {
     return handlePaystackRefundWebhook(payload)
+  }
+  // TICK-572: EljayPayments uses the same Paystack account and settles its own
+  // charges by asking Paystack. Their charge events reach this webhook too and
+  // carry no Ticketiv order, so answer them instead of failing (and being
+  // retried). Refund events still go to Ticketiv's own refund handler above.
+  if (isEljayPaystackEvent(payload)) {
+    return { ok: true, ignored: "eljay_payments" }
   }
 
   const data = payload.data ?? {}

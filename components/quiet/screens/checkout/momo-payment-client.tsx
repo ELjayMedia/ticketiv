@@ -28,7 +28,7 @@ export function MomoPaymentClient({
   const router = useRouter()
   const [msisdn, setMsisdn] = React.useState("")
   const [referenceId, setReferenceId] = React.useState<string | null>(null)
-  const [state, setState] = React.useState<"idle" | "starting" | "pending" | "failed" | "timed_out">("idle")
+  const [state, setState] = React.useState<"idle" | "starting" | "pending" | "failed" | "timed_out" | "sold_out">("idle")
   const [error, setError] = React.useState<string | null>(null)
   const cancelledRef = React.useRef(false)
 
@@ -74,6 +74,19 @@ export function MomoPaymentClient({
         return
       }
 
+      if (payload.status === "SOLD_OUT") {
+        setState("sold_out")
+        setError(
+          "This show sold out before your MTN MoMo payment came through, so we couldn't issue a ticket. Your payment has been flagged for a full refund.",
+        )
+        trackBuyerFunnel("payment_failure", {
+          order_id: orderId,
+          provider: "momo",
+          reason: "sold_out_after_hold",
+        })
+        return
+      }
+
       if (payload.status === "FAILED") {
         setState("failed")
         setError("MTN MoMo declined or could not complete the payment. You can try again.")
@@ -114,7 +127,7 @@ export function MomoPaymentClient({
     const payload = await response.json().catch(() => ({}))
 
     if (!response.ok || !payload.referenceId) {
-      setState("failed")
+      setState(payload.code === "sold_out" ? "sold_out" : "failed")
       setError(payload.error || "Unable to start the MTN MoMo payment.")
       trackBuyerFunnel("payment_failure", {
         order_id: orderId,
@@ -146,7 +159,8 @@ export function MomoPaymentClient({
   }
 
   const busy = state === "starting" || state === "pending"
-  const lockNumber = busy || (Boolean(referenceId) && state !== "failed")
+  const soldOut = state === "sold_out"
+  const lockNumber = busy || soldOut || (Boolean(referenceId) && state !== "failed")
 
   return (
     <main className="flex min-h-dvh items-center justify-center bg-bg px-5 py-10">
@@ -195,6 +209,14 @@ export function MomoPaymentClient({
           </div>
         )}
 
+        {soldOut ? (
+          <Link
+            href="/browse"
+            className="mt-5 block w-full rounded-md bg-accent px-4 py-3 text-center text-[14px] font-semibold text-white hover:opacity-90"
+          >
+            Find another event
+          </Link>
+        ) : (
         <button
           type="button"
           onClick={state === "timed_out" ? checkAgain : startPayment}
@@ -211,6 +233,7 @@ export function MomoPaymentClient({
                   ? "Try again"
                   : `Pay ${formatPrice(totalMinor)} with MTN MoMo`}
         </button>
+        )}
 
         <div className="mt-4 flex items-center justify-between text-[12px]">
           <SupportChatLink source="ticketiv_momo_payment" className="font-semibold text-accent hover:underline">

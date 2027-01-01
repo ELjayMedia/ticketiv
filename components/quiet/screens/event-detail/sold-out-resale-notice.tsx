@@ -1,6 +1,7 @@
 import Link from "next/link"
 
 import { Icon } from "@/components/quiet/ui/icon"
+import { RESALE_OFFERED } from "@/lib/resale-availability"
 
 /**
  * TICK-448 — anti-scam education when an event is sold out. Shown only when
@@ -23,8 +24,17 @@ export function SoldOutResaleNotice({
     <div role="note" className={"flex items-start gap-2.5 rounded-[var(--radius-md)] border border-warning/30 bg-warning-soft p-3 " + (className ?? "")}>
       <Icon name="shield" size={16} className="mt-0.5 shrink-0 text-warning" />
       <p className="text-[12px] leading-relaxed text-ink-2">
-        <span className="font-semibold text-ink">Sold out. Only buy resale tickets on Ticketiv.</span> Tickets sold on WhatsApp or social
-        media may be fake or already used; a Ticketiv resale gives you a fresh code.{" "}
+        {RESALE_OFFERED ? (
+          <>
+            <span className="font-semibold text-ink">Sold out. Only buy resale tickets on Ticketiv.</span> Tickets sold on WhatsApp or
+            social media may be fake or already used; a Ticketiv resale gives you a fresh code.{" "}
+          </>
+        ) : (
+          <>
+            <span className="font-semibold text-ink">Sold out.</span> Ticketiv doesn&apos;t offer resale, so tickets sold on WhatsApp or
+            social media may be fake or already used.{" "}
+          </>
+        )}
         <Link href="/support?topic=resale-scam" className="font-semibold text-accent hover:underline">
           Report a scam
         </Link>

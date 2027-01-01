@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache"
 import { initiateRefund } from "@/lib/payments/refunds"
 import { isRefundFundingShortfallError } from "@/lib/payments/refund-funding"
+import { createAdminClient } from "@/lib/supabase/admin"
 import { createServerSupabaseClient } from "@/lib/supabase-server"
 
 const SUPPORT_ROLES = new Set([
@@ -83,7 +84,30 @@ async function holdRefundForReview(
   }
 }
 
+/**
+ * Next.js hides the message of an error thrown by a server action in
+ * production, so refund problems are returned for the screen to show.
+ */
+async function reportRefundProblem<T>(run: () => Promise<T>) {
+  try {
+    return await run()
+  } catch (error) {
+    console.error("[organizer-refund] failed", error)
+    return { ok: false as const, error: error instanceof Error ? error.message : "Failed to submit refund" }
+  }
+}
+
 export async function initiateRefundAction(
+  orgId: string,
+  eventId: string,
+  orderItemId: string,
+  amountCents: number,
+  reason: string,
+) {
+  return reportRefundProblem(() => initiateOrganizerRefund(orgId, eventId, orderItemId, amountCents, reason))
+}
+
+async function initiateOrganizerRefund(
   orgId: string,
   eventId: string,
   orderItemId: string,
@@ -117,7 +141,11 @@ export async function initiateRefundAction(
     .maybeSingle()
   if (!order) throw new Error("Order does not belong to this organization")
 
-  const { data: payment } = await supabase
+  // Payments are readable by the buyer only (RLS), and a refund row's own policies
+  // look at the payment, so an organiser's session sees neither. Access was
+  // checked above; the payment and refund rows go through the server client.
+  const admin = createAdminClient()
+  const { data: payment } = await admin
     .from("payments")
     .select("id, provider, amount_cents, currency")
     .eq("order_id", order.id)
@@ -127,7 +155,7 @@ export async function initiateRefundAction(
     .maybeSingle()
   if (!payment) throw new Error("No successful payment found for this order")
 
-  const { data: existingRefunds } = await supabase
+  const { data: existingRefunds } = await admin
     .from("refunds")
     .select("amount_cents, status")
     .eq("payment_id", payment.id)
@@ -150,7 +178,7 @@ export async function initiateRefundAction(
   }
 
   const currency = payment.currency ?? order.currency ?? "SZL"
-  const { data: refund, error } = await supabase
+  const { data: refund, error } = await admin
     .from("refunds")
     .insert({
       payment_id: payment.id,
@@ -221,13 +249,19 @@ export async function initiateRefundAction(
 
   revalidatePath(`/orgs/${orgId}/events/${eventId}/orders/${order.id}`)
   revalidatePath(`/orgs/${orgId}/finance`)
-  return { ok: true, refundId: refund.id, provider }
+  return { ok: true as const, refundId: refund.id, provider }
 }
 
 export async function approveRefundAction(orgId: string, eventId: string, refundId: string) {
+  return reportRefundProblem(() => approveOrganizerRefund(orgId, eventId, refundId))
+}
+
+async function approveOrganizerRefund(orgId: string, eventId: string, refundId: string) {
   const { supabase, userId } = await requireEventSupportAccess(orgId, eventId)
 
-  const { data: refund } = await supabase
+  // See initiateOrganizerRefund: organisers cannot read payments or refunds directly.
+  // The org and event are checked on the row below.
+  const { data: refund } = await createAdminClient()
     .from("refunds")
     .select("id, payment_id, status, payments!inner(order_id, orders!inner(id, org_id, order_items!inner(ticket_types!inner(event_id))))")
     .eq("id", refundId)
@@ -270,7 +304,7 @@ export async function approveRefundAction(orgId: string, eventId: string, refund
 
   revalidatePath(`/orgs/${orgId}/events/${eventId}/orders/${order.id}`)
   revalidatePath(`/orgs/${orgId}/finance`)
-  return { ok: true, refundId, provider }
+  return { ok: true as const, refundId, provider }
 }
 
 export async function revokeTicketAction(orgId: string, eventId: string, orderItemId: string) {

@@ -33,6 +33,8 @@ export interface PayoutsLedgerProps {
     pendingSettlementMinor: number
     settlementHoldDays: number
   }
+  /** TICK-350: flat fee taken from each payout (E35 at launch). */
+  payoutFeeMinor: number
   primaryAccountLabel: string | null
   paymentReadiness: {
     status: "ready" | "needs_setup"
@@ -69,6 +71,9 @@ export interface PayoutsLedgerProps {
     id: string
     dateLabel: string
     amountMinor: number
+    /** Payout fee kept by Ticketiv, and what was sent (amount - fee). */
+    feeMinor: number
+    netMinor: number
     destination: string
     status: "paid" | "pending" | "failed" | "processing"
     ref: string
@@ -151,8 +156,9 @@ export function PayoutsLedger(p: PayoutsLedgerProps) {
             availableMinor={p.finance.availableMinor}
             pendingSettlementMinor={p.finance.pendingSettlementMinor}
             settlementHoldDays={p.finance.settlementHoldDays}
+            payoutFeeMinor={p.payoutFeeMinor}
             currency={p.currency}
-            eligible={p.finance.availableMinor > 0 && Boolean(p.primaryAccountLabel) && p.finance.pendingPayoutMinor === 0}
+            eligible={p.finance.availableMinor > p.payoutFeeMinor && Boolean(p.primaryAccountLabel) && p.finance.pendingPayoutMinor === 0}
             blockedReason={
               !p.primaryAccountLabel
                 ? "Add a payout account first"
@@ -162,6 +168,8 @@ export function PayoutsLedger(p: PayoutsLedgerProps) {
                     ? "Funds are still settling"
                   : p.finance.availableMinor <= 0
                     ? "No settled balance to withdraw"
+                  : p.finance.availableMinor <= p.payoutFeeMinor
+                    ? "Your balance isn't more than the payout fee yet"
                     : null
             }
           />
@@ -229,8 +237,13 @@ export function PayoutsLedger(p: PayoutsLedgerProps) {
                 }`}
               >
                 <span className="font-mono text-ink-3">{row.dateLabel}</span>
-                <span className="font-mono font-semibold">
-                  {formatMoney(row.amountMinor, p.currency)}
+                <span className="flex flex-col">
+                  <span className="font-mono font-semibold">{formatMoney(row.amountMinor, p.currency)}</span>
+                  {row.feeMinor > 0 && (
+                    <span className="font-mono text-[10px] text-ink-3">
+                      fee {formatMoney(row.feeMinor, p.currency)} · sent {formatMoney(row.netMinor, p.currency)}
+                    </span>
+                  )}
                 </span>
                 <span className="font-mono text-ink-3">{row.destination}</span>
                 <StatusBadge status={row.status} />

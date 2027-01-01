@@ -61,6 +61,7 @@ function recoverSignedOutSession(request: NextRequest, path: string, error: unkn
  *   /api/orders/preview/*, /t/*, /o/* (signed ticket / order token),
  *   selected /api/scanner/* device endpoints,
  *   /api/payouts, /api/payments/paystack/webhook, /api/payments/momo/callback,
+ *   /api/payments/eljay (signed by EljayPayments, TICK-572),
  *   /api/payments/deltapay/* (checkout return/callback, signed wallet callback),
  *   /api/integrations/payments/<provider>/webhook,
  *   /api/v1/integrations/n8n/daily-totals (signed by n8n),
@@ -126,6 +127,8 @@ export async function updateSession(request: NextRequest) {
     path === "/api/payouts" ||
     path === "/api/payments/paystack/webhook" ||
     path === "/api/payments/momo/callback" ||
+    // EljayPayments: HMAC-signed message, verified and read back in the route.
+    path === "/api/payments/eljay" ||
     // DeltaPay: hosted-checkout return/callback and the signed wallet callback.
     // Each route verifies with DeltaPay server-side (or by signature); a guest
     // returning from checkout and DeltaPay's servers carry no Ticketiv session.

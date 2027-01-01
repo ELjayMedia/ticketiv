@@ -14,6 +14,7 @@ import { submitArtistBookingAction } from "@/lib/artists/booking-actions"
 import { getOrgUpcomingEvents } from "@/lib/artists/bookings-data"
 import { getMyManagedOrgs } from "@/lib/venues/marketplace-data"
 import { getEljayTunesArtist } from "@/lib/artists/eljaytunes"
+import { toExternalTourDate, type ArtistExternalDateRow } from "@/lib/artists/external-dates"
 import { ExpandableText } from "@/components/quiet/screens/event-detail/expandable-text"
 import type { ArtistRecord } from "@/types"
 import {
@@ -83,6 +84,18 @@ export default async function ArtistPage({ params, searchParams }: ArtistPagePro
         .filter((relation: any) => relation.events)
         // event_artists has no ordering column; headliners sort first.
         .map((relation: any) => toArtistTourDate(relation.events, relation.role === "headliner" ? 1 : 2))
+    }
+
+    // TICK-563: dates the artist listed themselves, sold on another site.
+    const { data: externalRows } = await (supabase as any)
+      .from("artist_external_dates")
+      .select("id, title, starts_at, tz, venue_name, city, country, ticket_url")
+      .eq("artist_id", artist.id)
+      .order("starts_at", { ascending: true })
+      .limit(100)
+    for (const row of (externalRows ?? []) as ArtistExternalDateRow[]) {
+      const date = toExternalTourDate(row)
+      if (date) tourDates.push(date)
     }
   }
 
@@ -374,6 +387,7 @@ function CityChip({ href, active, label }: { href: string; active: boolean; labe
 
 /** One tour date: date block, city and venue, event, and a tickets button. */
 function TourDateRow({ date }: { date: ArtistTourDate }) {
+  if (date.external) return <ExternalTourDateRow date={date} external={date.external} />
   const parts = tourDateParts(date.starts_at, date.tz)
   const eventHref = `/events/${date.slug}`
   const place = [date.city, date.venue_name].filter(Boolean)
@@ -417,6 +431,49 @@ function TourDateRow({ date }: { date: ArtistTourDate }) {
         <span className="hidden sm:inline">Find tickets</span>
         <span className="sm:hidden">Tickets</span>
       </Link>
+    </li>
+  )
+}
+
+/**
+ * TICK-563: a date the artist listed, sold on another site. Not a Ticketiv
+ * event, so there is no event page and the tickets link opens outside Ticketiv.
+ */
+function ExternalTourDateRow({ date, external }: { date: ArtistTourDate; external: { url: string; host: string } }) {
+  const parts = tourDateParts(date.starts_at, date.tz)
+  return (
+    <li className="flex items-center gap-4 px-4 py-4 sm:gap-6 sm:px-5">
+      <div className="flex w-12 shrink-0 flex-col items-center text-center sm:w-14">
+        <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-accent">{parts?.month ?? "TBA"}</span>
+        <span className="font-mono text-[26px] font-semibold leading-none tabular-nums text-ink">{parts?.day ?? "–"}</span>
+        <span className="mt-0.5 font-mono text-[10px] uppercase text-ink-3">{parts?.weekday ?? ""}</span>
+      </div>
+
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <div className="flex flex-wrap items-center gap-x-1.5 text-[15px] font-semibold text-ink">
+          <span>{date.city}</span>
+          <span className="text-ink-3">·</span>
+          <span>{date.venue_name}</span>
+        </div>
+        <span className="truncate text-[13px] text-ink-2">{date.title}</span>
+        <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-ink-3">
+          {parts ? <span>{parts.weekday} {parts.time}</span> : null}
+          <Chip size="sm" variant="muted">Tickets elsewhere</Chip>
+          {date.lifecycle === "live" ? <Chip size="sm" variant="accent">On now</Chip> : null}
+        </div>
+      </div>
+
+      <a
+        href={external.url}
+        target="_blank"
+        rel="noopener noreferrer nofollow external"
+        aria-label={`Tickets on ${external.host} (opens another site)`}
+        className="inline-flex shrink-0 items-center gap-1 rounded-[var(--radius)] border border-line-2 bg-surface px-3 py-2 text-[13px] font-semibold text-ink hover:bg-bg"
+      >
+        <span className="hidden sm:inline">Tickets on {external.host}</span>
+        <span className="sm:hidden">Tickets</span>
+        <Icon name="arrowUR" size={14} />
+      </a>
     </li>
   )
 }

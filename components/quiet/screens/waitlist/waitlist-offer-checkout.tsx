@@ -9,6 +9,7 @@ interface WaitlistOfferCheckoutProps {
   offer: AttendeeWaitlistEntry | null;
   pendingOrderId?: string | null;
   pendingPaymentId?: string | null;
+  returnedFromPayment?: boolean;
   paymentStatus?: WaitlistCheckoutPaymentStatus | null;
 }
 
@@ -35,7 +36,7 @@ function isOfferStatus(status: string): boolean {
   return ["offered", "offer_available", "notified", "checkout_pending"].includes(status.toLowerCase());
 }
 
-export function WaitlistOfferCheckout({ offer, pendingOrderId, pendingPaymentId, paymentStatus }: WaitlistOfferCheckoutProps) {
+export function WaitlistOfferCheckout({ offer, pendingOrderId, pendingPaymentId, returnedFromPayment, paymentStatus }: WaitlistOfferCheckoutProps) {
   if (!offer) {
     return (
       <div className="mx-auto max-w-[480px] bg-bg pb-24">
@@ -88,7 +89,7 @@ export function WaitlistOfferCheckout({ offer, pendingOrderId, pendingPaymentId,
         <div className="text-label">Waitlist checkout</div>
         <h1 className="text-h1 mt-1">Review offer</h1>
         <p className="mt-2 font-mono text-[12px] leading-relaxed text-ink-3">
-          Confirm the offer details before the payment provider handoff and ticket issuing are connected.
+          Check the offer, then pay with Paystack before it expires.
         </p>
       </header>
 
@@ -135,15 +136,15 @@ export function WaitlistOfferCheckout({ offer, pendingOrderId, pendingPaymentId,
           <div className="space-y-3 font-mono text-[11px] leading-relaxed text-ink-3">
             <div className="flex gap-2">
               <span className="font-semibold text-accent">1.</span>
-              <span>Ticketiv creates a pending waitlist checkout order.</span>
+              <span>You pay on Paystack’s secure page.</span>
             </div>
             <div className="flex gap-2">
               <span className="font-semibold text-accent">2.</span>
-              <span>You complete payment through the configured payment provider.</span>
+              <span>Paystack brings you back to Ticketiv.</span>
             </div>
             <div className="flex gap-2">
               <span className="font-semibold text-accent">3.</span>
-              <span>After payment succeeds, Ticketiv issues the ticket and shows it in My Tickets.</span>
+              <span>Your ticket is issued and appears in My Tickets.</span>
             </div>
           </div>
         </Card>
@@ -152,7 +153,7 @@ export function WaitlistOfferCheckout({ offer, pendingOrderId, pendingPaymentId,
           <div className="flex items-start gap-3">
             <Icon name="clock" size={16} className="mt-0.5 text-warning" />
             <p className="font-mono text-[11px] leading-relaxed text-warning">
-              Tickets are issued only after the linked payment succeeds. Until then, this offer remains in checkout pending state.
+              Tickets are issued only after the payment succeeds.
             </p>
           </div>
         </Card>
@@ -165,6 +166,7 @@ export function WaitlistOfferCheckout({ offer, pendingOrderId, pendingPaymentId,
             waitlistId={offer.id}
             pendingOrderId={pendingOrderId}
             pendingPaymentId={pendingPaymentId}
+            returnedFromPayment={returnedFromPayment}
             canProceed={canProceed}
             paymentStatus={paymentStatus}
           />

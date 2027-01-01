@@ -5,6 +5,7 @@ import { redirect } from "next/navigation"
 import { Card, CardBody, CardDivider } from "@/components/quiet/ui/card"
 import { Chip } from "@/components/quiet/ui/chip"
 import { Icon } from "@/components/quiet/ui/icon"
+import { createAdminClient } from "@/lib/supabase/admin"
 import { createServerSupabaseClient } from "@/lib/supabase-server"
 import { ManualRefundCompletionButton } from "./manual-refund-completion-button"
 import { OrderSupportActions } from "./order-support-actions"
@@ -99,7 +100,10 @@ export default async function OrderDetailPage({
     .order("created_at", { ascending: true })
   const items = (itemRows ?? []) as any[]
 
-  const { data: paymentRows } = await supabase
+  // Payments are readable by the buyer only (RLS). The caller and the order's
+  // org were checked above, so read them, without the provider payload, here.
+  const admin = createAdminClient()
+  const { data: paymentRows } = await admin
     .from("payments")
     .select("id, provider, status, amount_cents, currency, ext_payment_id, created_at")
     .eq("order_id", orderId)
@@ -111,7 +115,7 @@ export default async function OrderDetailPage({
   )
 
   const refundResult = paymentIds.length
-    ? await supabase
+    ? await admin
         .from("refunds")
         .select("id, payment_id, amount_cents, currency, status, type, initiated_by, created_at, processed_at")
         .in("payment_id", paymentIds)

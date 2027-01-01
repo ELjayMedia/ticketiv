@@ -1,8 +1,9 @@
 import { type EmailOtpType } from "@supabase/supabase-js"
-import { NextResponse, type NextRequest } from "next/server"
+import type { NextRequest } from "next/server"
 
 import { failedAuthLinkDestination } from "@/lib/auth/auth-link-errors"
 import { linkNext, redirectWithError } from "@/lib/auth/email-link"
+import { relativeRedirect } from "@/lib/auth/relative-redirect"
 import { createClient } from "@/lib/supabase/server"
 
 /**
@@ -29,7 +30,7 @@ export async function GET(request: NextRequest) {
     verified = !error
   }
 
-  if (!verified) return redirectWithError(request, failedAuthLinkDestination(next, "email_confirmation_failed"))
+  if (!verified) return redirectWithError(failedAuthLinkDestination(next, "email_confirmation_failed"))
 
-  return NextResponse.redirect(new URL(next, request.url))
+  return relativeRedirect(next)
 }

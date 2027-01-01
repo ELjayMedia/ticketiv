@@ -38,7 +38,7 @@ const EVENT_1 = "00000000-0000-4000-8000-000000000001"
 const EVENT_2 = "00000000-0000-4000-8000-000000000002"
 
 beforeEach(() => {
-  state.flags = { data: [{ key: "resale_enabled", enabled: true }], error: null }
+  state.flags = { data: [{ key: "waitlist_enabled", enabled: true }], error: null }
   state.exclusions = { data: [], error: null }
   state.event = { data: { org_id: ORG_A }, error: null }
 })
@@ -61,40 +61,40 @@ describe("featureOpenFor", () => {
 
 describe("isFeatureEnabled with a scope", () => {
   it("is open when nothing is excluded", async () => {
-    await expect(isFeatureEnabled("resale_enabled", { eventId: EVENT_1 })).resolves.toBe(true)
+    await expect(isFeatureEnabled("waitlist_enabled", { eventId: EVENT_1 })).resolves.toBe(true)
   })
 
   it("closes an excluded event", async () => {
     state.exclusions = { data: [{ org_id: null, event_id: EVENT_1 }], error: null }
-    await expect(isFeatureEnabled("resale_enabled", { eventId: EVENT_1 })).resolves.toBe(false)
-    await expect(isFeatureEnabled("resale_enabled", { eventId: EVENT_2 })).resolves.toBe(true)
+    await expect(isFeatureEnabled("waitlist_enabled", { eventId: EVENT_1 })).resolves.toBe(false)
+    await expect(isFeatureEnabled("waitlist_enabled", { eventId: EVENT_2 })).resolves.toBe(true)
   })
 
   it("applies an organisation exclusion to an event by looking up its organisation", async () => {
     state.exclusions = { data: [{ org_id: ORG_A, event_id: null }], error: null }
-    await expect(isFeatureEnabled("resale_enabled", { eventId: EVENT_2 })).resolves.toBe(false)
+    await expect(isFeatureEnabled("waitlist_enabled", { eventId: EVENT_2 })).resolves.toBe(false)
     state.event = { data: { org_id: ORG_B }, error: null }
-    await expect(isFeatureEnabled("resale_enabled", { eventId: EVENT_2 })).resolves.toBe(true)
+    await expect(isFeatureEnabled("waitlist_enabled", { eventId: EVENT_2 })).resolves.toBe(true)
   })
 
   it("fails closed when exclusions can't be read", async () => {
     state.exclusions = { data: null, error: { message: "boom" } }
-    await expect(isFeatureEnabled("resale_enabled", { eventId: EVENT_1 })).resolves.toBe(false)
+    await expect(isFeatureEnabled("waitlist_enabled", { eventId: EVENT_1 })).resolves.toBe(false)
   })
 
   it("fails closed when the event's organisation can't be read", async () => {
     state.exclusions = { data: [{ org_id: ORG_A, event_id: null }], error: null }
     state.event = { data: null, error: { message: "boom" } }
-    await expect(isFeatureEnabled("resale_enabled", { eventId: EVENT_1 })).resolves.toBe(false)
+    await expect(isFeatureEnabled("waitlist_enabled", { eventId: EVENT_1 })).resolves.toBe(false)
   })
 
   it("keeps the platform check first: off stays off whatever the scope", async () => {
-    state.flags = { data: [{ key: "resale_enabled", enabled: false }], error: null }
-    await expect(isFeatureEnabled("resale_enabled", { eventId: EVENT_1 })).resolves.toBe(false)
+    state.flags = { data: [{ key: "waitlist_enabled", enabled: false }], error: null }
+    await expect(isFeatureEnabled("waitlist_enabled", { eventId: EVENT_1 })).resolves.toBe(false)
   })
 
   it("assertFeatureEnabled throws the generic message for an excluded organisation", async () => {
     state.exclusions = { data: [{ org_id: ORG_A, event_id: null }], error: null }
-    await expect(assertFeatureEnabled("resale_enabled", { orgId: ORG_A })).rejects.toThrow(/not available/i)
+    await expect(assertFeatureEnabled("waitlist_enabled", { orgId: ORG_A })).rejects.toThrow(/not available/i)
   })
 })

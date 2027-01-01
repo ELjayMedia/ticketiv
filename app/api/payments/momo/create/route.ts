@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 
+import { isSoldOutBeforePaymentError, SOLD_OUT_BEFORE_PAYMENT_MESSAGE } from "@/lib/payments/held-for-refund"
 import { normaliseMsisdn, requestMomoPayment } from "@/lib/payments/momo"
 import { assertPaymentProviderAvailableForOrder } from "@/lib/payments/availability"
 import { momoAcceptsAmountCents } from "@/lib/payments/availability-core"
@@ -127,6 +128,11 @@ export async function POST(request: Request) {
       }
 
       lastAttemptError = attemptError
+      // TICK-546: the hold ran out and the seats went to someone else, so the
+      // database refused to start a payment. Nothing has been asked of MoMo.
+      if (isSoldOutBeforePaymentError(attemptError)) {
+        return NextResponse.json({ error: SOLD_OUT_BEFORE_PAYMENT_MESSAGE, code: "sold_out" }, { status: 409 })
+      }
       // 23505 = unique violation: a concurrent attempt took this number. Recount.
       if (attemptError.code !== "23505") break
     }

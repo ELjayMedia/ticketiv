@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache"
 import { redirect } from "next/navigation"
 import { createServerSupabaseClient } from "@/lib/supabase-server"
 import { completeSpecialCheckoutForBuyer } from "@/lib/payments/special-checkout"
+import { SpecialCheckoutUnavailableError, startSpecialCheckoutPayment } from "@/lib/payments/special-checkout-start"
 import { assertFeatureEnabled, eventIdForWaitlist } from "@/lib/feature-flags"
 
 type CreateWaitlistCheckoutState = {
@@ -37,25 +38,32 @@ export async function createWaitlistCheckout(
     return { ok: false, message: "Please sign in before continuing with this waitlist checkout." }
   }
 
-  const { data, error } = await supabase.rpc("fn_create_waitlist_checkout_order", {
-    p_waitlist_id: waitlistId,
-  })
-
-  if (error) {
-    console.error("[waitlist-checkout] create pending order:", error)
-    return { ok: false, message: "We could not create this waitlist checkout. The offer may have expired or become unavailable." }
+  let checkoutUrl: string
+  try {
+    checkoutUrl = await startSpecialCheckoutPayment({
+      kind: "waitlist_checkout",
+      subjectId: waitlistId,
+      buyerId: user.id,
+      createCheckout: async () => {
+        const { data, error } = await supabase.rpc("fn_create_waitlist_checkout_order", { p_waitlist_id: waitlistId })
+        if (error) throw error
+        const row = Array.isArray(data) ? data[0] : data
+        if (!row?.order_id || !row?.payment_id) throw new Error("Checkout returned no payment details")
+        return { orderId: row.order_id, paymentId: row.payment_id }
+      },
+    })
+  } catch (error) {
+    console.error("[waitlist-checkout] start payment:", error)
+    return {
+      ok: false,
+      message:
+        error instanceof SpecialCheckoutUnavailableError
+          ? error.message
+          : "We could not open the payment page. You have not been charged. Please try again.",
+    }
   }
 
-  const row = Array.isArray(data) ? data[0] : data
-  const orderId = row?.order_id
-  const paymentId = row?.payment_id
-
-  if (!orderId || !paymentId) {
-    return { ok: false, message: "The waitlist checkout was created but did not return payment details. Please try again." }
-  }
-
-  revalidatePath(`/checkout/waitlist/${waitlistId}`)
-  redirect(`/checkout/waitlist/${waitlistId}?orderId=${encodeURIComponent(orderId)}&paymentId=${encodeURIComponent(paymentId)}&pending=1`)
+  redirect(checkoutUrl)
 }
 
 export async function completeWaitlistCheckout(

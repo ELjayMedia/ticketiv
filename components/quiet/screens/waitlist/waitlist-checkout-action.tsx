@@ -10,6 +10,8 @@ interface WaitlistCheckoutActionProps {
   waitlistId: string;
   pendingOrderId?: string | null;
   pendingPaymentId?: string | null;
+  /** The buyer has just come back from Paystack. */
+  returnedFromPayment?: boolean;
   canProceed: boolean;
   paymentStatus?: {
     status: string;
@@ -20,27 +22,26 @@ interface WaitlistCheckoutActionProps {
   } | null;
 }
 
-function statusLabel(status: string | null | undefined): string {
-  return (status || "pending").replaceAll("_", " ");
-}
-
 export function WaitlistCheckoutAction({
   waitlistId,
   pendingOrderId,
   pendingPaymentId,
+  returnedFromPayment = false,
   canProceed,
   paymentStatus,
 }: WaitlistCheckoutActionProps) {
   const [createState, createAction, creating] = useActionState(createWaitlistCheckout, null);
   const [completeState, completeAction, completing] = useActionState(completeWaitlistCheckout, null);
 
-  if (pendingOrderId && pendingPaymentId) {
-    const canComplete = paymentStatus?.isSucceeded === true;
+  const isPaid = paymentStatus?.isSucceeded === true;
 
+  // The action checks the payment with Paystack itself, so a buyer who is back
+  // before the webhook can finish here instead of waiting for it.
+  if (pendingOrderId && pendingPaymentId && (isPaid || returnedFromPayment)) {
     return (
       <div className="space-y-2">
         <div className="rounded-[var(--radius)] border border-accent bg-accent-soft px-3 py-2 font-mono text-[11px] leading-relaxed text-accent">
-          Pending waitlist checkout created. Provider: {paymentStatus?.provider ?? "pending"} · Status: {statusLabel(paymentStatus?.status)}
+          {isPaid ? "Payment received." : "If you have paid, confirm it below to get your ticket."}
         </div>
 
         {completeState?.message && (
@@ -49,27 +50,17 @@ export function WaitlistCheckoutAction({
           </div>
         )}
 
-        {canComplete ? (
-          <form action={completeAction}>
-            <input type="hidden" name="waitlistId" value={waitlistId} />
-            <input type="hidden" name="paymentId" value={pendingPaymentId} />
-            <button
-              type="submit"
-              disabled={completing}
-              className="inline-flex h-10 w-full items-center justify-center rounded-[var(--radius)] bg-accent px-3 text-[12px] font-semibold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {completing ? "Issuing tickets…" : "Complete ticket issue"}
-            </button>
-          </form>
-        ) : (
+        <form action={completeAction}>
+          <input type="hidden" name="waitlistId" value={waitlistId} />
+          <input type="hidden" name="paymentId" value={pendingPaymentId} />
           <button
-            type="button"
-            disabled
-            className="inline-flex h-10 w-full items-center justify-center rounded-[var(--radius)] bg-surface-2 px-3 text-[12px] font-semibold text-ink-3"
+            type="submit"
+            disabled={completing}
+            className="inline-flex h-10 w-full items-center justify-center rounded-[var(--radius)] bg-accent px-3 text-[12px] font-semibold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            Awaiting successful payment
+            {completing ? "Issuing tickets…" : isPaid ? "Complete ticket issue" : "Confirm payment"}
           </button>
-        )}
+        </form>
       </div>
     );
   }
@@ -99,7 +90,7 @@ export function WaitlistCheckoutAction({
         disabled={creating}
         className="inline-flex h-10 w-full items-center justify-center rounded-[var(--radius)] bg-accent px-3 text-[12px] font-semibold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
       >
-        {creating ? "Creating checkout…" : "Create checkout"}
+        {creating ? "Opening Paystack…" : pendingPaymentId ? "Try payment again" : "Pay with Paystack"}
       </button>
     </form>
   );

@@ -9,6 +9,10 @@ import { maskedAccountFromStored } from "@/lib/payout-crypto"
 export interface OrgPayoutRow {
   id: string
   amount_cents: number
+  /** TICK-350: flat payout fee kept by Ticketiv (0 on payouts before it). */
+  payout_fee_cents: number | null
+  /** What is sent to the organiser: amount_cents - payout_fee_cents. */
+  net_amount_cents: number | null
   currency: string | null
   provider: string | null
   destination_ref: string | null
@@ -102,6 +106,8 @@ export interface OrgPayoutsOverview {
   onHoldCents: number
   lifetimeGrossCents: number
   finance: OrgFinanceSummary
+  /** TICK-350: the payout fee in force now, taken from each new payout. */
+  payoutFeeCents: number
   payouts: OrgPayoutRow[]
   ledger: OrgLedgerEntry[]
   accounts: OrgPayoutAccount[]
@@ -112,7 +118,7 @@ export async function getOrgPayoutsOverview(orgId: string): Promise<OrgPayoutsOv
   const supabase = await createServerSupabaseClient()
   if (!supabase) return null
 
-  const [orgRes, payoutsRes, ledgerRes, accountsRes] = await Promise.all([
+  const [orgRes, payoutsRes, ledgerRes, accountsRes, payoutFeeRes] = await Promise.all([
     supabase
       .from("organizations")
       .select("name, default_currency")
@@ -120,7 +126,7 @@ export async function getOrgPayoutsOverview(orgId: string): Promise<OrgPayoutsOv
       .maybeSingle(),
     supabase
       .from("payouts")
-      .select("id, amount_cents, currency, provider, destination_ref, status, created_at, paid_at")
+      .select("id, amount_cents, payout_fee_cents, net_amount_cents, currency, provider, destination_ref, status, created_at, paid_at")
       .eq("org_id", orgId)
       .order("created_at", { ascending: false })
       .limit(12),
@@ -135,9 +141,17 @@ export async function getOrgPayoutsOverview(orgId: string): Promise<OrgPayoutsOv
       .select("id, provider, details_encrypted, created_at, is_primary")
       .eq("org_id", orgId)
       .order("created_at", { ascending: true }),
+    // Readable by any signed-in user (RLS): the fee isn't secret.
+    (supabase as any)
+      .from("payout_fee_settings")
+      .select("fee_cents")
+      .eq("active", true)
+      .maybeSingle(),
   ])
 
   if (!orgRes.data) return null
+  if (payoutFeeRes?.error) console.error("[payouts] payout_fee_settings:", payoutFeeRes.error)
+  const payoutFeeCents = Math.max(0, Math.trunc(Number(payoutFeeRes?.data?.fee_cents ?? 0)))
 
   const currency = orgRes.data.default_currency ?? "SZL"
 
@@ -215,7 +229,8 @@ export async function getOrgPayoutsOverview(orgId: string): Promise<OrgPayoutsOv
     onHoldCents: Math.max(0, onHoldCents),
     lifetimeGrossCents,
     finance,
-    payouts: payoutsRes.data ?? [],
+    payoutFeeCents,
+    payouts: (payoutsRes.data ?? []) as OrgPayoutRow[],
     ledger,
     // Replace the encrypted blob with a masked label server-side so neither
     // ciphertext nor plaintext bank details flow to the mapper/client.

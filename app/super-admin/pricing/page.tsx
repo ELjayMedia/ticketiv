@@ -6,6 +6,7 @@ import { createAdminClient } from "@/lib/supabase/admin"
 import { requireAdminRole } from "@/lib/super-admin/auth"
 import { formatPlatformFeeRate, rateFromSettingRow } from "@/lib/fees/platform-fee"
 import { PlatformFeeForm } from "./PlatformFeeForm"
+import { setPayoutFeeAction } from "./actions"
 
 export const dynamic = "force-dynamic"
 export const metadata = { title: "Pricing & fees · Super admin" }
@@ -57,6 +58,15 @@ export default async function SuperAdminPricingPage({
     .limit(50)
   if (error) throw new Error(error.message)
 
+  // TICK-350: the flat fee taken from each organiser payout.
+  const { data: payoutFeeRow, error: payoutFeeError } = await (admin as any)
+    .from("payout_fee_settings")
+    .select("fee_cents, currency, effective_from")
+    .eq("active", true)
+    .maybeSingle()
+  if (payoutFeeError) throw new Error(payoutFeeError.message)
+  const payoutFee = payoutFeeRow as { fee_cents: number; currency: string; effective_from: string } | null
+
   const settings = (data ?? []) as FeeSettingRow[]
   const active = settings.find((row) => row.active) ?? null
   const current = rateFromSettingRow(active)
@@ -74,6 +84,16 @@ export default async function SuperAdminPricingPage({
           deducted from the organizer&apos;s payout; buyers pay only the ticket price.
         </p>
       </div>
+
+      {params.status === "payout_fee_updated" ? (
+        <Card className="border-accent/30">
+          <CardBody className="p-4">
+            <p className="text-[13px] font-semibold text-ink">
+              Payout fee saved. New payouts take {payoutFee ? `${payoutFee.currency} ${(payoutFee.fee_cents / 100).toFixed(2)}` : "no fee"}.
+            </p>
+          </CardBody>
+        </Card>
+      ) : null}
 
       {params.status === "fee_updated" ? (
         <Card className="border-accent/30">
@@ -137,11 +157,29 @@ export default async function SuperAdminPricingPage({
 
         <Card>
           <CardBody className="p-5">
-            <p className="text-h3">Payout policy boundary</p>
+            <p className="text-h3">Payout fee</p>
             <p className="mt-2 text-[12px] leading-5 text-ink-3">
-              Withdrawal fees and minimum payout thresholds stay outside order math. They are not changed by this screen;
-              the platform fee is recorded on each order when it is placed and settles into the ledger at payment.
+              A flat fee taken from each organiser payout, never from ticket sales. Organisers see it before they
+              confirm a payout, and each payout keeps the fee it was requested with.
             </p>
+            <p className="mt-3 font-mono text-[18px] font-semibold tabular-nums text-ink">
+              {payoutFee ? `${payoutFee.currency} ${(payoutFee.fee_cents / 100).toFixed(2)}` : "Not set"}
+            </p>
+            {payoutFee ? <p className="text-[11px] text-ink-3">In effect since {formatDate(payoutFee.effective_from)}</p> : null}
+            <form action={setPayoutFeeAction} className="mt-3 flex items-end gap-2">
+              <label className="flex flex-1 flex-col gap-1">
+                <span className="text-label">New fee per payout</span>
+                <input
+                  name="payout_fee"
+                  inputMode="decimal"
+                  defaultValue={payoutFee ? (payoutFee.fee_cents / 100).toFixed(2) : "35.00"}
+                  className="rounded-md border border-line-2 bg-surface px-3 py-2 font-mono text-[14px] text-ink outline-none focus:border-accent"
+                />
+              </label>
+              <button type="submit" className="rounded-md border border-line-2 px-3 py-2 text-[12px] font-semibold text-ink hover:bg-surface-2">
+                Save
+              </button>
+            </form>
             <div className="mt-4 flex flex-col gap-2">
               <Link href="/super-admin/payout-holds" className="inline-flex text-[12px] font-semibold text-accent underline-offset-4 hover:underline">
                 Payout holds and promoter tiers

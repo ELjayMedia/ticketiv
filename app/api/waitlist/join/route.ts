@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server"
+import { relativeRedirect } from "@/lib/auth/relative-redirect"
 import { joinWaitlist } from "@/lib/waitlist"
 import { isFeatureEnabled } from "@/lib/feature-flags"
 import { createServerSupabaseClient } from "@/lib/supabase-server"
@@ -50,15 +51,13 @@ export async function POST(request: Request) {
     })
 
     if (!result.success) {
-      return NextResponse.redirect(
-        new URL(
-          `/events/${eventId}?error=${encodeURIComponent(result.error || "Failed to join waitlist")}`,
-          request.url,
-        ),
+      return relativeRedirect(
+        `/events/${encodeURIComponent(eventId)}?error=${encodeURIComponent(result.error || "Failed to join waitlist")}`,
+        303,
       )
     }
 
-    return NextResponse.redirect(new URL(`/events/${eventId}?success=joined_waitlist`, request.url))
+    return relativeRedirect(`/events/${encodeURIComponent(eventId)}?success=joined_waitlist`, 303)
   } catch (error) {
     console.error("[v0] Waitlist join error:", error)
     return NextResponse.json({ error: "Internal server error" }, { status: 500 })

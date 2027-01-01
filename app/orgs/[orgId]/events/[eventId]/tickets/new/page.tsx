@@ -2,6 +2,8 @@ import Link from "next/link"
 import { Icon } from "@/components/quiet/ui/icon"
 import { TicketTypeForm } from "../_components/ticket-type-form"
 import { requireEventManager } from "@/lib/organizer/access"
+import { createServerSupabaseClient } from "@/lib/supabase-server"
+import { getActivePlatformFeeRate } from "@/lib/fees/active-platform-fee"
 
 export default async function NewTicketTypePage({
   params,
@@ -10,6 +12,7 @@ export default async function NewTicketTypePage({
 }) {
   const { orgId, eventId } = await params
   await requireEventManager(orgId, eventId)
+  const feeRate = await getActivePlatformFeeRate(createServerSupabaseClient())
 
   return (
     <main className="flex-1 overflow-auto">
@@ -25,7 +28,7 @@ export default async function NewTicketTypePage({
           <h1 className="text-h1">New ticket type</h1>
         </div>
 
-        <TicketTypeForm orgId={orgId} eventId={eventId} />
+        <TicketTypeForm orgId={orgId} eventId={eventId} feeRate={feeRate} />
       </div>
     </main>
   )

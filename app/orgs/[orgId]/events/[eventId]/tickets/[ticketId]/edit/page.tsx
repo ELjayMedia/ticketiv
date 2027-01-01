@@ -4,6 +4,7 @@ import { Icon } from "@/components/quiet/ui/icon"
 import { createServerSupabaseClient } from "@/lib/supabase-server"
 import { TicketTypeForm } from "../../_components/ticket-type-form"
 import { requireEventManager } from "@/lib/organizer/access"
+import { getActivePlatformFeeRate } from "@/lib/fees/active-platform-fee"
 
 export default async function EditTicketTypePage({
   params,
@@ -29,6 +30,7 @@ export default async function EditTicketTypePage({
     .maybeSingle()
 
   if (!ticketType) return redirect(`/orgs/${orgId}/events/${eventId}/tickets`)
+  const feeRate = await getActivePlatformFeeRate(supabase)
 
   return (
     <main className="flex-1 overflow-auto">
@@ -48,6 +50,7 @@ export default async function EditTicketTypePage({
           orgId={orgId}
           eventId={eventId}
           ticketTypeId={ticketId}
+          feeRate={feeRate}
           defaultValues={ticketType}
         />
       </div>

@@ -74,7 +74,11 @@ describe("platform fee (super admin)", () => {
   })
 
   it("does not wire payout fees into order pricing", () => {
-    expect(page).toContain("Withdrawal fees and minimum payout thresholds stay outside order math")
+    // TICK-350: the payout fee is its own setting (payout_fee_settings), taken
+    // from each payout and never from ticket sales.
+    expect(page).toContain("A flat fee taken from each organiser payout, never from ticket sales.")
+    expect(action).toContain("admin_set_payout_fee")
+    expect(writer).not.toMatch(/payout_fee/i)
     expect(writer).not.toMatch(/withdrawal_fee/i)
     expect(writer).not.toMatch(/minimum_payout/i)
   })

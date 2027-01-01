@@ -11,6 +11,7 @@ const MATRIX: Array<{ label: string; action: ConsoleAction }> = [
   { label: "Resend tickets", action: "resend_tickets" },
   { label: "Change buyer email", action: "change_buyer_email" },
   { label: "Reissue a ticket", action: "reissue_ticket" },
+  { label: "Issue a new ticket after a refund", action: "issue_replacement_ticket" },
   { label: "Request a refund", action: "request_refund" },
   { label: "Send password reset", action: "send_password_reset" },
   { label: "Sign someone out everywhere", action: "sign_out_everywhere" },

@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { ResaleCheckoutReview } from "@/components/quiet/screens/resale/resale-checkout-review";
 import { CheckoutStatusPoller } from "@/components/quiet/screens/checkout/checkout-status-poller";
 import { getResaleCheckoutPaymentStatus } from "@/lib/data/attendee/resale-checkout";
@@ -25,7 +25,10 @@ export default async function ResaleCheckoutPage({
   const listing = await getPublicTicketListing(listingId);
   const orderId = typeof query.orderId === "string" ? query.orderId : null;
   const paymentId = typeof query.paymentId === "string" ? query.paymentId : null;
+  // Paystack adds its reference when it sends the buyer back here.
+  const returnedFromPayment = Boolean(query.reference ?? query.trxref);
   const paymentStatus = await getResaleCheckoutPaymentStatus(paymentId);
+  if (paymentStatus?.isCompleted) redirect("/tickets?resale=completed");
 
   return (
     <>
@@ -34,6 +37,7 @@ export default async function ResaleCheckoutPage({
         listing={listing}
         pendingOrderId={orderId}
         pendingPaymentId={paymentId}
+        returnedFromPayment={returnedFromPayment}
         paymentStatus={paymentStatus}
       />
     </>

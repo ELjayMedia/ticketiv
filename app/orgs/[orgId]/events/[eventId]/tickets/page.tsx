@@ -56,12 +56,20 @@ export default async function TicketsPage({ params }: { params: Promise<{ orgId:
               <p className="text-[13px] text-ink-3">{event?.title}</p>
             </div>
           </div>
-          <Link href={`/orgs/${orgId}/events/${eventId}/tickets/new`}>
-            <Button variant="primary" size="md">
-              <Icon name="plus" size={14} />
-              Add ticket type
-            </Button>
-          </Link>
+          <div className="flex gap-2">
+            <Link href={`/orgs/${orgId}/events/${eventId}/promo-codes`}>
+              <Button variant="outline" size="md">
+                <Icon name="receipt" size={14} />
+                Promo codes
+              </Button>
+            </Link>
+            <Link href={`/orgs/${orgId}/events/${eventId}/tickets/new`}>
+              <Button variant="primary" size="md">
+                <Icon name="plus" size={14} />
+                Add ticket type
+              </Button>
+            </Link>
+          </div>
         </div>
 
         <div className="flex flex-col gap-4">

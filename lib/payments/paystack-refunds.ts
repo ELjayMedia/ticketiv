@@ -10,6 +10,8 @@ import {
 } from "@/lib/payments/paystack-refund-core"
 import { createAdminClient } from "@/lib/supabase/admin"
 import type { Json } from "@/types/database"
+import { EljayRequestError, refundEljayCharge } from "@/lib/payments/eljay-payments"
+import { isEljayChargeReference } from "@/lib/payments/eljay-payments-core"
 
 type RefundRow = {
   id: string
@@ -164,6 +166,40 @@ export async function initiatePaystackRefund(refundId: string) {
 
   const existingPayload = objectPayload(refund.provider_payload)
   const reason = String(existingPayload.reason ?? "Ticketiv refund").slice(0, 200)
+
+  // TICK-572: a payment taken through EljayPayments is refunded through it,
+  // so its ledger takes the refund off the organiser and EljayMedia. It still
+  // runs on Paystack, so Paystack's refund webhook and reconcile below apply
+  // unchanged to the Paystack refund id it returns.
+  if (isEljayChargeReference(payment.ext_payment_id)) {
+    let started: Awaited<ReturnType<typeof refundEljayCharge>>
+    try {
+      started = await refundEljayCharge({
+        chargeId: payment.ext_payment_id,
+        amountCents: refund.amount_cents,
+        idempotencyKey: `tkt-rf-${refund.id}`,
+      })
+    } catch (error) {
+      if (error instanceof EljayRequestError && error.definite) {
+        await transitionRefund(refund, "failed", null, { message: error.message, via: "eljay_payments" })
+        throw new Error(error.message)
+      }
+      // Same key on a retry returns the same refund, so nothing is paid twice.
+      throw new Error(
+        `EljayPayments refund submission has an uncertain outcome; retry or reconcile: ${
+          error instanceof Error ? error.message : "network error"
+        }`,
+      )
+    }
+    const providerRef = started.processor_refund_id ? String(started.processor_refund_id) : null
+    await transitionRefund(refund, "processing", providerRef, {
+      via: "eljay_payments",
+      eljay_refund_id: started.id,
+      transaction_reference: payment.ext_payment_id,
+    })
+    return { ok: true, alreadySubmitted: false, status: "processing", providerRef }
+  }
+
   const secretKey = await requirePaystackSecretKey()
 
   let response: Response

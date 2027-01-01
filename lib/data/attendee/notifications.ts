@@ -1,4 +1,5 @@
 import { createServerSupabaseClient } from "@/lib/supabase-server"
+import { RESALE_OFFERED } from "@/lib/resale-availability"
 
 export type NotificationActionKind =
   | "ticket"
@@ -184,8 +185,10 @@ function mapNotification(row: RawNotificationRow): AttendeeNotification {
       message: explicitMessage ?? (eventTitle ? `There is a listing update for ${eventTitle}.` : "Your ticket listing has an update."),
       createdAt: row.created_at ?? row.sent_at ?? new Date().toISOString(),
       ...base,
-      actionHref: explicitHref ?? "/resale",
-      actionLabel: "View listings",
+      // Resale isn't offered for now (lib/resale-availability.ts); its pages
+      // 404, so an old listing notice points at the fan's tickets instead.
+      actionHref: RESALE_OFFERED ? (explicitHref ?? "/resale") : "/tickets",
+      actionLabel: RESALE_OFFERED ? "View listings" : "View tickets",
       actionKind: "resale",
     }
   }

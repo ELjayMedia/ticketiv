@@ -7,6 +7,8 @@ import { Button } from "@/components/quiet/ui/button"
 import { Card, CardBody } from "@/components/quiet/ui/card"
 import { purchaseLimitInputValue } from "@/lib/tickets/purchase-limits"
 import { TicketPaymentMethodsField, useTicketPaymentOptions } from "@/components/organizer/ticket-payment-methods-field"
+import { TicketFeePreview } from "@/components/organizer/ticket-fee-preview"
+import { NO_PLATFORM_FEE, type PlatformFeeRate } from "@/lib/fees/platform-fee"
 
 type SalesStatus = "on_sale" | "paused" | "sold_out" | "hidden"
 
@@ -14,6 +16,8 @@ interface TicketTypeFormProps {
   orgId: string
   eventId: string
   ticketTypeId?: string
+  /** TICK-568 — live platform fee, for the "you receive" line under the price. */
+  feeRate?: PlatformFeeRate
   defaultValues?: {
     name: string
     price_cents: number
@@ -29,6 +33,7 @@ export function TicketTypeForm({
   orgId,
   eventId,
   ticketTypeId,
+  feeRate = NO_PLATFORM_FEE,
   defaultValues,
 }: TicketTypeFormProps) {
   const router = useRouter()
@@ -129,6 +134,7 @@ export function TicketTypeForm({
             placeholder="0.00"
             required
           />
+          <TicketFeePreview price={price} rate={feeRate} />
           <FormField
             label="Capacity"
             type="number"

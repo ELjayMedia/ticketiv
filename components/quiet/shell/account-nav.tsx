@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { Icon, type IconName } from "@/components/quiet/ui/icon";
 import { isFocusedAttendeePath } from "@/components/quiet/shell/mobile-shell";
 import { cn } from "@/lib/cn";
+import { RESALE_OFFERED } from "@/lib/resale-availability";
 
 export interface AccountNavItem {
   href: string;
@@ -23,7 +24,7 @@ export const ACCOUNT_NAV: { label: string; items: AccountNavItem[] }[] = [
     items: [
       { href: "/tickets", label: "My tickets", icon: "ticket" },
       { href: "/orders", label: "Orders", icon: "receipt" },
-      { href: "/resale", label: "Resale", icon: "refresh" },
+      ...(RESALE_OFFERED ? [{ href: "/resale", label: "Resale", icon: "refresh" as IconName }] : []),
       { href: "/waitlist", label: "Waitlists", icon: "clock" },
     ],
   },
