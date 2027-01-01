@@ -23,7 +23,7 @@ import { GET as confirm } from "@/app/auth/confirm/route"
 import { GET as callback } from "@/app/auth/callback/route"
 
 function location(response: Response) {
-  const url = new URL(response.headers.get("location") ?? "")
+  const url = new URL(response.headers.get("location") ?? "", "https://ticketiv.app")
   return `${url.pathname}${url.search}`
 }
 
@@ -70,7 +70,7 @@ describe("password recovery email links", () => {
   it("ignores off-site next values", async () => {
     mocks.exchangeCodeForSession.mockResolvedValue({ error: null })
     const response = await callback(new NextRequest("https://ticketiv.app/auth/callback?code=xyz&next=//evil.example/x"))
-    expect(response.headers.get("location")).toBe("https://ticketiv.app/")
+    expect(response.headers.get("location")).toBe("/")
   })
 
   it("keeps the login error for non-recovery confirmation failures", async () => {
@@ -90,6 +90,33 @@ describe("password recovery email links", () => {
     const response = await confirm(
       new NextRequest("https://ticketiv.app/auth/confirm?token_hash=abc&type=recovery&next=//evil.example"),
     )
-    expect(new URL(response.headers.get("location") ?? "").host).toBe("ticketiv.app")
+    expect(response.headers.get("location")).toBe("/")
+  })
+
+  it("never sends the browser to the container's bind address", async () => {
+    mocks.verifyOtp.mockResolvedValue({ error: null })
+    mocks.exchangeCodeForSession.mockResolvedValue({ error: null })
+    const at = (path: string) => new NextRequest(`http://0.0.0.0:3000${path}`, { headers: { host: "ticketiv.app" } })
+    const responses = [
+      await callback(at("/auth/callback?code=xyz&next=/me")),
+      await callback(at("/auth/callback")),
+      await confirm(at("/auth/confirm?token_hash=abc&type=signup&next=/me")),
+      await confirm(at("/auth/confirm")),
+    ]
+    expect(responses.map((r) => r.headers.get("location"))).toEqual([
+      "/me",
+      "/login?error=missing_auth_code",
+      "/me",
+      "/login?error=email_confirmation_failed",
+    ])
+  })
+
+  it("tells an ELJAY ID fan to confirm their email instead of calling the link incomplete", async () => {
+    const response = await callback(
+      new NextRequest(
+        "https://ticketiv.app/auth/callback?next=/&error=access_denied&error_code=provider_email_needs_verification",
+      ),
+    )
+    expect(location(response)).toBe("/login?error=email_needs_confirmation")
   })
 })
