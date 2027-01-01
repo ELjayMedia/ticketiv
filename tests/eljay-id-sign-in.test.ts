@@ -65,11 +65,16 @@ describe("ELJAY ID sign-in (EID-33)", () => {
     await expect(eljayIdSignInAction(form({}))).rejects.toThrow("REDIRECT:/login?error=eljay_id_unavailable")
   })
 
+  it("lets existing Ticketiv accounts log in with their password while ELJAY ID is on", () => {
+    expect(read("app/(auth)/login/page.tsx")).toMatch(/<EljayIdSignIn mode="login"[^\n]*\n\s*<ExistingAccountLogin/)
+    expect(read("components/auth/existing-account-login.tsx")).toContain("<LoginForm")
+  })
+
   it("keeps the old forms as the backup and seeds the flag off", () => {
     for (const page of ["app/(auth)/login/page.tsx", "app/(auth)/signup/page.tsx"]) {
       const src = read(page)
       expect(src).toContain('isFeatureEnabled("eljay_id_login_enabled")')
-      expect(src).toMatch(/eljayId \? \(\s*<EljayIdSignIn/)
+      expect(src).toMatch(/eljayId \? \(\s*(<>\s*)?<EljayIdSignIn/)
     }
     const migration = read("supabase/migrations/20261229130000_eid33_eljay_id_login_flag.sql")
     expect(migration).toContain(`'${ELJAY_ID_FLAG}', false`)
