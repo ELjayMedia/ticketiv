@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server"
 
+import { isUuid, parseFulfilQuantity } from "@/lib/guestlist/fulfil-request"
+import { createAdminClient } from "@/lib/supabase/admin"
 import { createServerSupabaseClient } from "@/lib/supabase-server"
 
 type RouteContext = { params: Promise<{ eventId: string; entryId: string }> }
@@ -24,7 +26,10 @@ function describe(message: string): string {
 }
 
 export async function POST(request: NextRequest, context: RouteContext) {
-  const { entryId } = await context.params
+  const { eventId, entryId } = await context.params
+  if (!isUuid(eventId) || !isUuid(entryId)) {
+    return NextResponse.json({ error: ERROR_COPY.guestlist_entry_not_found }, { status: 404 })
+  }
 
   const supabase = createServerSupabaseClient()
   if (!supabase) {
@@ -38,9 +43,26 @@ export async function POST(request: NextRequest, context: RouteContext) {
     return NextResponse.json({ error: "Authentication required" }, { status: 401 })
   }
 
-  const body = await request.json().catch(() => ({}))
-  const requestedQuantity = Number(body.quantity)
-  const allocate = Number.isFinite(requestedQuantity) && requestedQuantity > 0 ? Math.floor(requestedQuantity) : null
+  // TICK-576: the function reads a missing or zero quantity as "issue all
+  // that's left", so bad input must be refused here, never passed on.
+  const body = await request.json().catch(() => null)
+  const parsed = parseFulfilQuantity(body)
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 })
+
+  // The entry must belong to the event in the address. Read server-side after
+  // sign-in; only its event id is used, and the function still checks access.
+  const { data: entry, error: entryError } = await createAdminClient()
+    .from("guestlist_entries")
+    .select("id, event_id")
+    .eq("id", entryId)
+    .maybeSingle()
+  if (entryError) {
+    console.error("guestlist entry lookup failed", entryError)
+    return NextResponse.json({ error: "Unable to fulfil guestlist entry" }, { status: 500 })
+  }
+  if (!entry || entry.event_id !== eventId) {
+    return NextResponse.json({ error: ERROR_COPY.guestlist_entry_not_found }, { status: 404 })
+  }
 
   // fn_issue_guestlist is the approved backend function: it authorizes the
   // caller, enforces the remaining allocation, issues coded order_items and
@@ -48,7 +70,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
   // client so auth.uid() flows through to the function's authorization check.
   const { data, error } = await supabase.rpc("fn_issue_guestlist", {
     p_guestlist_entry_id: entryId,
-    p_allocate: allocate ?? undefined,
+    p_allocate: parsed.quantity,
   })
 
   if (error) {
