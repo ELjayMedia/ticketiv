@@ -19,6 +19,8 @@ declare
 begin
   -- As the API routes call it.
   perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  insert into auth.users (id, email, aud, role, instance_id)
+  values (v_actor, 'actor-' || suffix || '@uat.ticketiv.invalid', 'authenticated', 'authenticated', '00000000-0000-0000-0000-000000000000');
   insert into public.organizations (id, name, slug) values (v_org, 'Schedule test', 'schedule-' || suffix);
   insert into public.events (id, org_id, title, slug, status, starts_at, ends_at)
   values (v_event, v_org, 'Two-day festival', 'test-schedule-' || suffix, 'draft',
