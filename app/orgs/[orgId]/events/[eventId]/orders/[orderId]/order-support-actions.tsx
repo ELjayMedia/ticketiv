@@ -10,6 +10,7 @@ export function OrderSupportActions({
   orderId,
   orderItemId,
   itemStatus,
+  canRevokeTickets = true,
   itemPriceCents,
   currency,
 }: {
@@ -18,6 +19,8 @@ export function OrderSupportActions({
   orderId: string
   orderItemId: string
   itemStatus: string
+  /** Revoking is event management; the finance role can refund but not revoke. */
+  canRevokeTickets?: boolean
   itemPriceCents: number
   currency: string
 }) {
@@ -25,7 +28,7 @@ export function OrderSupportActions({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
 
-  const canRevoke = itemStatus === "issued" || itemStatus === "checked_in"
+  const canRevoke = canRevokeTickets && (itemStatus === "issued" || itemStatus === "checked_in")
   const canRefund = itemStatus === "issued" || itemStatus === "checked_in"
 
   async function handleRevoke() {

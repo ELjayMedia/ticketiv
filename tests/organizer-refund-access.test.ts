@@ -14,7 +14,11 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }))
 vi.mock("@/lib/payments/refunds", () => ({ initiateRefund: s.initiateRefund }))
 
 function client(name: "session" | "server") {
-  const hidden = name === "session" ? new Set(["payments", "refunds"]) : new Set<string>()
+  // The finance role's session can't read orders or tickets either (TICK-577).
+  const hidden =
+    name === "session"
+      ? new Set(["payments", "refunds", ...(s.role === "finance" ? ["orders", "order_items"] : [])])
+      : new Set<string>()
   const rows: Record<string, () => any> = {
     org_members: () => (s.role ? { role: s.role } : null),
     events: () => ({ id: "event" }),
@@ -41,7 +45,7 @@ function client(name: "session" | "server") {
 vi.mock("@/lib/supabase-server", () => ({ createServerSupabaseClient: () => client("session") }))
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => client("server") }))
 
-import { approveRefundAction, initiateRefundAction } from "@/app/orgs/[orgId]/events/[eventId]/orders/actions"
+import { approveRefundAction, initiateRefundAction, revokeTicketAction } from "@/app/orgs/[orgId]/events/[eventId]/orders/actions"
 
 describe("organiser refund access", () => {
   beforeEach(() => {
@@ -80,5 +84,18 @@ describe("organiser refund access", () => {
     expect(await initiateRefundAction("org", "event", "item", 60000, "Agreed")).toEqual({
       ok: false, error: "Refund exceeds the remaining refundable amount of ZAR 500.00",
     })
+  })
+
+  it("lets the finance role refund, though its session can't read the order (TICK-577)", async () => {
+    s.role = "finance"
+    expect(await initiateRefundAction("org", "event", "item", 10000, "Agreed")).toMatchObject({ ok: true, refundId: "refund" })
+    expect(s.reads).toContain("server:order_items")
+    expect(s.reads).toContain("server:orders")
+    expect(s.initiateRefund).toHaveBeenCalledWith("refund")
+  })
+
+  it("does not let the finance role revoke a ticket", async () => {
+    s.role = "finance"
+    await expect(revokeTicketAction("org", "event", "item")).rejects.toThrow("Forbidden")
   })
 })

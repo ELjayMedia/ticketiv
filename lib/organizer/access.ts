@@ -16,6 +16,7 @@ import {
   type OrganizerSection,
 } from "@ticketiv/shared"
 import { createAdminClient } from "@/lib/supabase/admin"
+import { canSupportOrders } from "@/lib/organizer/order-support-roles"
 import { canWorkEventWith, resolveOrganizerAccess } from "@/lib/organizer/resolve"
 import { createServerSupabaseClient } from "@/lib/supabase-server"
 import { canPlatformAdminMutate } from "@/lib/super-admin/permissions"
@@ -148,6 +149,17 @@ export async function requireEventManager(orgId: string, eventId: string): Promi
   const access = await requireOrganizerSection(orgId, "events", { eventId })
   if (!canManageEventIn(access, eventId)) redirect(`/orgs/${orgId}/events/${eventId}/door`)
   return access
+}
+
+/**
+ * An event's order page (TICK-577): event managers, plus the organisation
+ * members the refund actions allow (the finance role), so finance can open the
+ * order they are refunding. Everyone else is handled as requireEventManager.
+ */
+export async function requireOrderSupport(orgId: string, eventId: string): Promise<OrganizerAccess> {
+  const access = await getOrganizerAccess(orgId)
+  if (access && canSupportOrders(access.storedRole) && canWorkEvent(access, eventId)) return access
+  return requireEventManager(orgId, eventId)
 }
 
 /** Creating events is org-wide management, not something an event assignment grants. */
