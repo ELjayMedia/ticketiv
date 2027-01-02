@@ -11,6 +11,7 @@ import { Icon, type IconName } from "@/components/quiet/ui/icon"
 import { Avatar } from "@/components/quiet/ui/primitives"
 import type { AccountSettings } from "@/lib/data/attendee/account-settings"
 import { formatPhoneForDisplay } from "@/lib/auth/identifier"
+import { MAX_AVATAR_LABEL, avatarFileProblem } from "@/lib/account/avatar-upload"
 import {
   deleteAccountAction,
   updateAvatarAction,
@@ -327,15 +328,29 @@ function AvatarUploader({ settings, initials }: { settings: AccountSettings; ini
 
   function onChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
+    // Let the same file be picked again after an error.
+    e.target.value = ""
     if (!file) return
     setResult(null)
+
+    // Check before sending: the server refuses a larger body outright, with
+    // no answer the screen could show (TICK-579).
+    const problem = avatarFileProblem(file)
+    if (problem) {
+      setResult({ ok: false, error: problem })
+      return
+    }
 
     const formData = new FormData()
     formData.set("avatar", file)
     startTransition(async () => {
-      const res = await updateAvatarAction(formData)
-      setResult({ ok: res.ok, error: res.error })
-      if (res.ok && res.url) setPreview(res.url)
+      try {
+        const res = await updateAvatarAction(formData)
+        setResult({ ok: res.ok, error: res.error })
+        if (res.ok && res.url) setPreview(res.url)
+      } catch {
+        setResult({ ok: false, error: "Could not upload that image. Check your connection and try again." })
+      }
     })
   }
 
@@ -356,7 +371,7 @@ function AvatarUploader({ settings, initials }: { settings: AccountSettings; ini
           </Button>
           <StatusLine result={result} />
         </div>
-        <span className="font-mono text-[10px] text-ink-3">JPG, PNG, WebP or GIF, up to 5 MB.</span>
+        <span className="font-mono text-[10px] text-ink-3">JPG, PNG, WebP or GIF, up to {MAX_AVATAR_LABEL}.</span>
       </div>
       <input
         ref={inputRef}

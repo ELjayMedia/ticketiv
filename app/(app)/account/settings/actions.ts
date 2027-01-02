@@ -6,6 +6,7 @@ import { createServerSupabaseClient } from "@/lib/supabase-server"
 import { isMissingEnvironmentVariableError } from "@/lib/env"
 import { isValidBuyerEmail } from "@/lib/checkout/contact"
 import { buildTicketivPublicUrl } from "@/lib/public-url"
+import { AVATAR_TYPES, avatarFileProblem } from "@/lib/account/avatar-upload"
 
 export interface ActionResult {
   ok: boolean
@@ -17,13 +18,6 @@ export interface DeleteAccountResult extends ActionResult {
 }
 
 const AVATAR_BUCKET = "avatars"
-const MAX_AVATAR_BYTES = 5 * 1024 * 1024 // 5 MB
-const ALLOWED_AVATAR_TYPES: Record<string, string> = {
-  "image/jpeg": "jpg",
-  "image/png": "png",
-  "image/webp": "webp",
-  "image/gif": "gif",
-}
 
 /** Profile photo — upload to the avatars bucket and persist the public URL. */
 export async function updateAvatarAction(
@@ -38,16 +32,12 @@ export async function updateAvatarAction(
   if (!user) return { ok: false, error: "Not signed in" }
 
   const file = formData.get("avatar")
-  if (!(file instanceof File) || file.size === 0) {
+  if (!(file instanceof File)) {
     return { ok: false, error: "Choose an image to upload." }
   }
-  if (file.size > MAX_AVATAR_BYTES) {
-    return { ok: false, error: "Image must be 5 MB or smaller." }
-  }
-  const ext = ALLOWED_AVATAR_TYPES[file.type]
-  if (!ext) {
-    return { ok: false, error: "Use a JPG, PNG, WebP or GIF image." }
-  }
+  const problem = avatarFileProblem(file)
+  if (problem) return { ok: false, error: problem }
+  const ext = AVATAR_TYPES[file.type]
 
   const path = `${user.id}/avatar-${Date.now()}.${ext}`
   const { error: uploadError } = await supabase.storage
