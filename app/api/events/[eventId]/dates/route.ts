@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server"
 
 import { notifyEventChanged } from "@/lib/notifications"
 import { isEventManager } from "@/lib/events/manage-access"
+import { scheduleSaveError, type ScheduleRow } from "@/lib/events/schedule-save"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { getAuthUser } from "@/lib/auth/session"
 
@@ -48,36 +49,41 @@ export async function PUT(request: NextRequest, context: RouteContext) {
   if (!allowed) return NextResponse.json({ error: "Permission denied" }, { status: 403 })
 
   const body = await request.json().catch(() => ({}))
-  const dates = Array.isArray(body.dates) ? body.dates : []
-  const normalized = dates
-    .map((item: any) => ({ starts_at: item.starts_at || null, ends_at: item.ends_at || null }))
-    .filter((item: any) => item.starts_at && item.ends_at)
-    .sort((a: any, b: any) => String(a.starts_at).localeCompare(String(b.starts_at)))
+  const dates = Array.isArray(body?.dates) ? body.dates : []
+  const normalized: ScheduleRow[] = dates
+    .map((item: any) => ({
+      starts_at: typeof item?.starts_at === "string" ? item.starts_at : "",
+      ends_at: typeof item?.ends_at === "string" ? item.ends_at : "",
+    }))
+    .filter((item: ScheduleRow) => item.starts_at && item.ends_at)
 
   if (normalized.length === 0) return NextResponse.json({ error: "At least one event date is required" }, { status: 400 })
+  // Check every row before anything is written; the database checks again.
+  for (const [index, item] of normalized.entries()) {
+    const start = Date.parse(item.starts_at)
+    const end = Date.parse(item.ends_at)
+    if (Number.isNaN(start) || Number.isNaN(end)) return NextResponse.json({ error: `Valid start and end are required for date ${index + 1}` }, { status: 400 })
+    if (end <= start) return NextResponse.json({ error: `End date must be after start date for date ${index + 1}` }, { status: 400 })
+  }
 
-  await admin.from("event_dates").delete().eq("event_id", eventId)
-  const { data, error } = await admin
-    .from("event_dates")
-    .insert(normalized.map((item: any) => ({ event_id: eventId, starts_at: item.starts_at, ends_at: item.ends_at })))
-    .select("id, starts_at, ends_at")
-
-  if (error) return NextResponse.json({ error: error.message }, { status: 400 })
-
-  const first = normalized[0]
-  const last = normalized[normalized.length - 1]
-  await admin.from("events").update({ starts_at: first.starts_at, ends_at: last.ends_at }).eq("id", eventId)
-
-  await admin.from("audit_log").insert({
-    org_id: event.org_id,
-    actor_id: userId,
-    table_name: "event_dates",
-    record_id: eventId,
-    action: "update",
-    changes: { count: normalized.length, dates: normalized },
+  // Same single transaction as the schedule step (TICK-574): sessions, the
+  // event's start and its latest end, and the audit row, or nothing at all.
+  const db = admin as unknown as { rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { code?: string; message?: string } | null }> }
+  const { data: saved, error } = await db.rpc("fn_replace_event_schedule", {
+    p_event_id: eventId,
+    p_actor_id: userId,
+    p_dates: normalized,
+    p_tz: null,
+    p_source: "dates",
   })
+
+  if (error) {
+    const { status, message } = scheduleSaveError(error)
+    if (status >= 500) console.error("[dates] fn_replace_event_schedule failed", error)
+    return NextResponse.json({ error: message }, { status })
+  }
 
   await notifyEventChanged({ orgId: event.org_id, eventId, title: event.title, changeType: "schedule_updated", actorId: userId, changes: { count: normalized.length } })
 
-  return NextResponse.json({ dates: data ?? [] })
+  return NextResponse.json({ dates: ((saved ?? {}) as { dates?: unknown[] }).dates ?? [] })
 }

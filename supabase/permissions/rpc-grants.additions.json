@@ -785,6 +785,17 @@
       "arguments": "p_order_item_id uuid, p_actor_id uuid, p_reason text, p_recipient_email text",
       "securityDefiner": true,
       "searchPathPinned": true
+    },
+    {
+      "name": "fn_replace_event_schedule",
+      "schema": "public",
+      "grantees": [
+        "postgres",
+        "service_role"
+      ],
+      "arguments": "p_event_id uuid, p_actor_id uuid, p_dates jsonb, p_tz text, p_source text",
+      "securityDefiner": true,
+      "searchPathPinned": true
     }
   ]
 }
