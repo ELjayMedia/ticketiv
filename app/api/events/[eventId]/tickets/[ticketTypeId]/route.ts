@@ -1,4 +1,3 @@
-import { licensedCapacityMessage } from "@/lib/events/licensed-capacity"
 import { NextResponse, type NextRequest } from "next/server"
 
 import { isEventManager } from "@/lib/events/manage-access"
@@ -15,6 +14,7 @@ import {
 } from "@/lib/tickets/purchase-limits"
 import { parsePaymentProviderList } from "@/lib/payments/availability-core"
 import { ticketPaymentMethodsError } from "@/lib/payments/ticket-payment-methods"
+import { ticketTypeSaveError } from "@/lib/tickets/ticket-type-save"
 
 type RouteContext = { params: Promise<{ eventId: string; ticketTypeId: string }> }
 
@@ -134,28 +134,23 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     patch.sales_pause_reason = null
   }
 
-  const { data: ticket, error } = await admin
-    .from("ticket_types")
-    .update(patch as any)
-    .eq("id", ticketTypeId)
-    .eq("event_id", eventId)
-    .select("id, name, price_cents, currency, quota, per_user_limit, sales_status, is_reserved_seating, payment_providers, created_at")
-    .single()
-
-  if (error) return NextResponse.json({ error: licensedCapacityMessage(error) ?? error.message }, { status: licensedCapacityMessage(error) ? 409 : 400 })
-
-  if (Object.keys(channelPatch).length > 0) {
-    await admin.from("ticket_type_channels").upsert({ ticket_type_id: ticketTypeId, channel: "online", ...channelPatch })
-  }
-
-  await admin.from("audit_log").insert({
-    org_id: event.org_id,
-    actor_id: userId,
-    table_name: "ticket_types",
-    record_id: ticketTypeId,
-    action: "update",
-    changes: { event_id: eventId, patch, channel_patch: channelPatch },
+  // One transaction: the ticket type, its online channel and the audit row
+  // (TICK-575). If the channel can't be saved, the ticket type isn't either.
+  const db = admin as unknown as { rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { code?: string; message?: string; details?: string; hint?: string } | null }> }
+  const { data: ticket, error } = await db.rpc("fn_save_ticket_type", {
+    p_event_id: eventId,
+    p_ticket_type_id: ticketTypeId,
+    p_fields: patch,
+    p_channel: channelPatch,
+    p_actor_id: userId,
+    p_audit: { event_id: eventId, patch, channel_patch: channelPatch },
   })
+
+  if (error) {
+    const { status, message } = ticketTypeSaveError(error)
+    if (status >= 500) console.error("[tickets] fn_save_ticket_type failed", error)
+    return NextResponse.json({ error: message }, { status })
+  }
 
   return NextResponse.json({ ticket })
 }
@@ -180,24 +175,20 @@ export async function DELETE(_request: NextRequest, context: RouteContext) {
   if (loadError) return NextResponse.json({ error: loadError.message }, { status: 400 })
   if (!existing) return NextResponse.json({ error: "Ticket type not found" }, { status: 404 })
 
-  const { count } = await admin.from("order_items").select("id", { count: "exact", head: true }).eq("ticket_type_id", ticketTypeId)
-
-  if ((count ?? 0) > 0) {
-    return NextResponse.json({ error: "This ticket type already has issued tickets. Hide or pause sales instead of deleting it." }, { status: 409 })
-  }
-
-  await admin.from("ticket_type_channels").delete().eq("ticket_type_id", ticketTypeId)
-  const { error } = await admin.from("ticket_types").delete().eq("id", ticketTypeId).eq("event_id", eventId)
-  if (error) return NextResponse.json({ error: licensedCapacityMessage(error) ?? error.message }, { status: licensedCapacityMessage(error) ? 409 : 400 })
-
-  await admin.from("audit_log").insert({
-    org_id: event.org_id,
-    actor_id: userId,
-    table_name: "ticket_types",
-    record_id: ticketTypeId,
-    action: "delete",
-    changes: { event_id: eventId, name: existing.name },
+  // One transaction (TICK-575): refuses a ticket type with tickets, and
+  // otherwise deletes it with its channel rows and writes the audit row.
+  const db = admin as unknown as { rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { code?: string; message?: string; details?: string; hint?: string } | null }> }
+  const { error } = await db.rpc("fn_delete_ticket_type", {
+    p_event_id: eventId,
+    p_ticket_type_id: ticketTypeId,
+    p_actor_id: userId,
   })
+
+  if (error) {
+    const { status, message } = ticketTypeSaveError(error)
+    if (status >= 500) console.error("[tickets] fn_delete_ticket_type failed", error)
+    return NextResponse.json({ error: message }, { status })
+  }
 
   return NextResponse.json({ ok: true })
 }

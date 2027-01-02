@@ -796,6 +796,28 @@
       "arguments": "p_event_id uuid, p_actor_id uuid, p_dates jsonb, p_tz text, p_source text",
       "securityDefiner": true,
       "searchPathPinned": true
+    },
+    {
+      "name": "fn_save_ticket_type",
+      "schema": "public",
+      "grantees": [
+        "postgres",
+        "service_role"
+      ],
+      "arguments": "p_event_id uuid, p_ticket_type_id uuid, p_fields jsonb, p_channel jsonb, p_actor_id uuid, p_audit jsonb",
+      "securityDefiner": true,
+      "searchPathPinned": true
+    },
+    {
+      "name": "fn_delete_ticket_type",
+      "schema": "public",
+      "grantees": [
+        "postgres",
+        "service_role"
+      ],
+      "arguments": "p_event_id uuid, p_ticket_type_id uuid, p_actor_id uuid",
+      "securityDefiner": true,
+      "searchPathPinned": true
     }
   ]
 }
