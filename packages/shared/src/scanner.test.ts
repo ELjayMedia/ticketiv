@@ -6,6 +6,7 @@ import {
   evaluateScannerOfflineManifest,
   findScannerManifestItem,
   mergeScannerManifestDelta,
+  scannerManifestRemovals,
   scannerResultFromPayload,
   scannerStatusTitle,
   scannerStatusTone,
@@ -107,6 +108,58 @@ describe("shared scanner contracts", () => {
     expect(merged.items).toHaveLength(3);
     expect(findScannerManifestItem(merged, "TIV-1")).toMatchObject({ already_checked_in: true });
     expect(checkedInTicketCodesFromManifest(merged)).toEqual(["TIV-1"]);
+  });
+
+  it("drops tickets that a delta refresh tombstones (TICK-581)", () => {
+    const existing = manifest([
+      item({ ticket_code: "TIV-1", order_item_id: "item-1" }),
+      item({ ticket_code: "TIV-2", order_item_id: "item-2" }),
+      item({ ticket_code: "TIV-3", order_item_id: "item-3" }),
+    ]);
+    const delta: ScannerManifest = {
+      ...manifest([], "2026-07-18T12:01:00.000Z"),
+      removed: [
+        { order_item_id: "item-1", ticket_code: "TIV-1", reason: "refunded" },
+        { order_item_id: "item-2", ticket_code: "TIV-2", reason: "not_paid" },
+        { order_item_id: "item-missing", ticket_code: "TIV-9", reason: "revoked" },
+      ],
+    };
+
+    const merged = mergeScannerManifestDelta(existing, delta);
+
+    expect(merged.items.map((entry) => entry.ticket_code)).toEqual(["TIV-3"]);
+    expect(merged).not.toHaveProperty("removed");
+    expect(
+      evaluateScannerOfflineManifest({
+        manifest: merged,
+        ticketCode: "TIV-1",
+        eventId: "event-1",
+        scannedAt: SCANNED_AT,
+      }).action
+    ).toBe("miss");
+  });
+
+  it("fails closed when a ticket is both upserted and tombstoned", () => {
+    const existing = manifest([item({ ticket_code: "TIV-1", order_item_id: "item-1" })]);
+    const delta: ScannerManifest = {
+      ...manifest([item({ ticket_code: "TIV-1", order_item_id: "item-1" })], "2026-07-18T12:01:00.000Z"),
+      removed: [{ order_item_id: "item-1", ticket_code: "TIV-1", reason: "revoked" }],
+    };
+
+    expect(mergeScannerManifestDelta(existing, delta).items).toEqual([]);
+  });
+
+  it("keeps the pre-TICK-581 merge for deltas without tombstones or with malformed ones", () => {
+    const existing = manifest([item({ ticket_code: "TIV-1", order_item_id: "item-1" })]);
+    const legacyDelta = manifest([], "2026-07-18T12:01:00.000Z");
+    const malformedDelta = {
+      ...manifest([], "2026-07-18T12:02:00.000Z"),
+      removed: [null, { ticket_code: "TIV-1" }, { order_item_id: "" }],
+    } as unknown as ScannerManifest;
+
+    expect(mergeScannerManifestDelta(existing, legacyDelta).items).toHaveLength(1);
+    expect(scannerManifestRemovals(malformedDelta)).toEqual([]);
+    expect(mergeScannerManifestDelta(existing, malformedDelta).items).toHaveLength(1);
   });
 
   it("queues an issued manifest hit for offline sync", () => {

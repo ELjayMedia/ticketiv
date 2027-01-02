@@ -29,14 +29,22 @@ export async function GET(request: NextRequest) {
   const sessionId = request.nextUrl.searchParams.get("sessionId")?.trim() || ""
 
   try {
-    const items = auth.user
+    // Stamp the manifest before reading it. The device sends this value back
+    // as `since`, so a row changed while the query runs is picked up by the
+    // next delta instead of falling between two refreshes.
+    const fetchedAt = new Date().toISOString()
+    const manifest = auth.user
       ? await loadScannerManifest(eventId, auth.user.id, since)
       : await loadScannerManifestForDevice(eventId, deviceId, sessionId, since)
 
     return NextResponse.json({
       eventId,
-      fetchedAt: new Date().toISOString(),
-      items,
+      fetchedAt,
+      items: manifest.items,
+      // TICK-581: delta refreshes list tickets that are no longer admissible
+      // (refunded, revoked, unpaid, day-specific) so devices drop them.
+      // Additive: older clients ignore the field.
+      ...(since ? { removed: manifest.removed ?? [] } : {}),
     })
   } catch (error: any) {
     const message = error?.message ?? "Unable to load manifest"

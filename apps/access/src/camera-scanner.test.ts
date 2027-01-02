@@ -75,7 +75,7 @@ function cameraAdapter(input: {
 }
 
 describe("Access camera scanner", () => {
-  it("submits QR frames through the local-first scan coordinator", async () => {
+  it("submits QR frames through the scan coordinator and falls back to the manifest offline", async () => {
     const state = createAccessScannerSessionState({
       eventId: "event-1",
       deviceId: "device-1",
@@ -83,7 +83,9 @@ describe("Access camera scanner", () => {
       gate: "Main",
       manifest: manifest([item()]),
     });
-    const fetch = vi.fn<AccessSyncClientConfig["fetch"]>();
+    const fetch = vi
+      .fn<AccessSyncClientConfig["fetch"]>()
+      .mockRejectedValue(new Error("Network request failed"));
     const onScanResult = vi.fn();
     const onStateChange = vi.fn();
     const controller = createAccessCameraScanController({
@@ -97,12 +99,15 @@ describe("Access camera scanner", () => {
 
     expect(result).toMatchObject({
       accepted: true,
-      scan: { source: "manifest", result: { valid: true, status: "offline" } },
+      scan: {
+        source: "offline_fallback",
+        result: { valid: true, status: "offline", provisional: true },
+      },
     });
     expect(controller.getState().offlineQueue).toHaveLength(1);
-    expect(onScanResult).toHaveBeenCalledWith(expect.objectContaining({ source: "manifest" }));
+    expect(onScanResult).toHaveBeenCalledWith(expect.objectContaining({ source: "offline_fallback" }));
     expect(onStateChange).toHaveBeenCalledWith(expect.objectContaining({ offlineQueue: expect.any(Array) }));
-    expect(fetch).not.toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it("ignores unsupported, empty, duplicate, and stopped frames", async () => {
