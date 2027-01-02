@@ -107,6 +107,39 @@ describe("Access scanner sync", () => {
     }
   });
 
+  it("drops refunded or revoked tickets reported by a delta refresh (TICK-581)", async () => {
+    const state = createAccessScannerSessionState({
+      eventId: "event-1",
+      deviceId: "device-1",
+      sessionId: "session-1",
+      manifest: manifest(
+        [
+          item({ ticket_code: "TIV-1", order_item_id: "item-1" }),
+          item({ ticket_code: "TIV-2", order_item_id: "item-2" }),
+        ],
+        "2026-07-18T12:20:00.000Z"
+      ),
+    });
+    const fetch = vi.fn<AccessSyncFetch>().mockResolvedValue(
+      jsonResponse({
+        ...manifest([], "2026-07-18T12:25:00.000Z"),
+        removed: [{ order_item_id: "item-1", ticket_code: "TIV-1", reason: "refunded" }],
+      })
+    );
+
+    const result = await refreshAccessScannerManifest(
+      { baseUrl: BASE_URL, fetch },
+      state,
+      { since: state.manifest?.fetchedAt }
+    );
+
+    expect(result).toMatchObject({ ok: true, merged: true });
+    if (result.ok) {
+      expect(result.state.manifest?.items.map((entry) => entry.ticket_code)).toEqual(["TIV-2"]);
+      expect(result.state.manifest?.fetchedAt).toBe("2026-07-18T12:25:00.000Z");
+    }
+  });
+
   it("posts queued offline scans and clears processed codes", async () => {
     const state = createAccessScannerSessionState({
       eventId: "event-1",

@@ -66,10 +66,34 @@ export interface ScannerManifestItem {
   already_checked_in: boolean;
 }
 
+/**
+ * Why a ticket left the offline manifest since the client's last refresh
+ * (TICK-581). A delta refresh carries these tombstones so a device drops a
+ * ticket that was valid when it first cached the manifest but has since been
+ * refunded, revoked, left unpaid, or moved to an online-only (day-specific)
+ * ticket type.
+ */
+export type ScannerManifestRemovalReason =
+  | "revoked"
+  | "refunded"
+  | "not_paid"
+  | "online_only";
+
+export interface ScannerManifestRemoval {
+  order_item_id: string;
+  ticket_code: string | null;
+  reason: ScannerManifestRemovalReason;
+}
+
 export interface ScannerManifest {
   eventId: string;
   fetchedAt: string;
   items: ScannerManifestItem[];
+  /**
+   * Delta refreshes only. Additive field: clients that predate TICK-581 ignore
+   * it, and full refreshes never send it (a full manifest replaces the cache).
+   */
+  removed?: ScannerManifestRemoval[];
 }
 
 export interface ScannerManifestAccess {
@@ -383,12 +407,29 @@ export function mergeScannerManifestDelta(
   for (const item of delta.items) {
     map.set(item.order_item_id, item);
   }
+  // Tombstones win over upserts: if a server ever sends the same ticket in
+  // both lists, fail closed and drop it (the gate then needs a live check).
+  for (const removal of scannerManifestRemovals(delta)) {
+    map.delete(removal.order_item_id);
+  }
 
   return {
     eventId: existing.eventId,
     fetchedAt: delta.fetchedAt,
     items: Array.from(map.values()),
   };
+}
+
+/** The delta's tombstones, ignoring anything malformed. */
+export function scannerManifestRemovals(delta: ScannerManifest): ScannerManifestRemoval[] {
+  if (!Array.isArray(delta.removed)) return [];
+  return delta.removed.filter(
+    (removal): removal is ScannerManifestRemoval =>
+      Boolean(removal) &&
+      typeof removal === "object" &&
+      typeof removal.order_item_id === "string" &&
+      removal.order_item_id.length > 0
+  );
 }
 
 export function checkedInTicketCodesFromManifest(manifest: ScannerManifest): string[] {
