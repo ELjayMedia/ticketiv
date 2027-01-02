@@ -4,25 +4,12 @@ import { revalidatePath } from "next/cache"
 
 import { reconcileRefund } from "@/lib/payments/refunds"
 import { createAdminClient } from "@/lib/supabase/admin"
+import {
+  MANUAL_REFUND_COMPLETION_ROLES as MANUAL_COMPLETION_ROLES,
+  ORDER_SUPPORT_ROLES as SUPPORT_ROLES,
+} from "@/lib/organizer/order-support-roles"
 import { createServerSupabaseClient } from "@/lib/supabase-server"
 import type { Json } from "@/types/database"
-
-const SUPPORT_ROLES = new Set([
-  "admin",
-  "organizer",
-  "organizer_owner",
-  "organizer_admin",
-  "finance",
-  "finance_manager",
-])
-
-const MANUAL_COMPLETION_ROLES = new Set([
-  "admin",
-  "organizer_owner",
-  "organizer_admin",
-  "finance",
-  "finance_manager",
-])
 
 const AUTOMATED_REFUND_PROVIDERS = new Set(["paystack", "momo"])
 
@@ -37,7 +24,7 @@ async function requireRefundAccess(
   eventId: string,
   orderId: string,
   refundId: string,
-  allowedRoles: Set<string>,
+  allowedRoles: ReadonlySet<string>,
 ) {
   const supabase = createServerSupabaseClient()
   if (!supabase) throw new Error("Not authenticated")
@@ -65,7 +52,11 @@ async function requireRefundAccess(
     .maybeSingle()
   if (!event) throw new Error("Event not found")
 
-  const { data: order } = await supabase
+  // The finance role can't read orders with its own session (RLS: owners and
+  // admins), nor can anyone here read payments and refunds. The role and
+  // event were checked above; the order must belong to this organisation.
+  const admin = createAdminClient()
+  const { data: order } = await admin
     .from("orders")
     .select("id")
     .eq("id", orderId)
@@ -73,9 +64,6 @@ async function requireRefundAccess(
     .maybeSingle()
   if (!order) throw new Error("Order not found")
 
-  // Payments and refunds are not readable with an organiser session (RLS);
-  // the role, event and order were checked above.
-  const admin = createAdminClient()
   const { data: paymentRows } = await admin
     .from("payments")
     .select("id, provider")

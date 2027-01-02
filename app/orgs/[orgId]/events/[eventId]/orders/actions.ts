@@ -4,18 +4,11 @@ import { revalidatePath } from "next/cache"
 import { initiateRefund } from "@/lib/payments/refunds"
 import { isRefundFundingShortfallError } from "@/lib/payments/refund-funding"
 import { createAdminClient } from "@/lib/supabase/admin"
+import { ORDER_SUPPORT_ROLES, TICKET_REVOKE_ROLES } from "@/lib/organizer/order-support-roles"
 import { createServerSupabaseClient } from "@/lib/supabase-server"
 
-const SUPPORT_ROLES = new Set([
-  "admin",
-  "organizer",
-  "organizer_owner",
-  "organizer_admin",
-  "finance",
-  "finance_manager",
-])
-
-async function requireEventSupportAccess(orgId: string, eventId: string) {
+// The order page uses the same role lists (TICK-577).
+async function requireEventSupportAccess(orgId: string, eventId: string, allowedRoles: ReadonlySet<string> = ORDER_SUPPORT_ROLES) {
   const supabase = createServerSupabaseClient()
   if (!supabase) throw new Error("Not authenticated")
 
@@ -31,7 +24,7 @@ async function requireEventSupportAccess(orgId: string, eventId: string) {
     .eq("user_id", user.id)
     .maybeSingle()
 
-  if (!member || !SUPPORT_ROLES.has(String(member.role))) {
+  if (!member || !allowedRoles.has(String(member.role))) {
     throw new Error("Forbidden: finance or organizer admin access required")
   }
 
@@ -121,7 +114,11 @@ async function initiateOrganizerRefund(
     throw new Error("Refund amount must be greater than zero")
   }
 
-  const { data: item } = await supabase
+  // The finance role may refund but can't read orders or tickets with its own
+  // session (RLS: owners and admins). The role and event were checked above;
+  // the ticket's event and the order's organisation are checked below.
+  const admin = createAdminClient()
+  const { data: item } = await admin
     .from("order_items")
     .select("id, order_id, status, ticket_type_id, ticket_types!inner(event_id, price_cents)")
     .eq("id", orderItemId)
@@ -133,7 +130,7 @@ async function initiateOrganizerRefund(
     throw new Error(`Cannot refund item with status: ${item.status}`)
   }
 
-  const { data: order } = await supabase
+  const { data: order } = await admin
     .from("orders")
     .select("id, org_id, currency, total_cents")
     .eq("id", item.order_id)
@@ -144,7 +141,6 @@ async function initiateOrganizerRefund(
   // Payments are readable by the buyer only (RLS), and a refund row's own policies
   // look at the payment, so an organiser's session sees neither. Access was
   // checked above; the payment and refund rows go through the server client.
-  const admin = createAdminClient()
   const { data: payment } = await admin
     .from("payments")
     .select("id, provider, amount_cents, currency")
@@ -308,7 +304,9 @@ async function approveOrganizerRefund(orgId: string, eventId: string, refundId: 
 }
 
 export async function revokeTicketAction(orgId: string, eventId: string, orderItemId: string) {
-  const { supabase, userId } = await requireEventSupportAccess(orgId, eventId)
+  // Voiding a ticket is event management, not finance (the database refuses
+  // the finance role's update anyway).
+  const { supabase, userId } = await requireEventSupportAccess(orgId, eventId, TICKET_REVOKE_ROLES)
 
   const { data: item } = await supabase
     .from("order_items")

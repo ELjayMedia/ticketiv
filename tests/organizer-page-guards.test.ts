@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest"
  * finance pages.
  */
 const ROOT = join(process.cwd(), "app/orgs/[orgId]")
-const GUARD = /require(OrganizerSection|EventManager|OrgManager)\(/
+const GUARD = /require(OrganizerSection|EventManager|OrgManager|OrderSupport)\(/
 
 function pages(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -55,5 +55,22 @@ describe("organizer workspace pages check the role", () => {
       expect(source, page).toContain('canOpenEvents = ')
       expect(source.split("canOpenEvents ?").length - 1, page).toBeGreaterThanOrEqual(eventLinks.length)
     }
+  })
+
+  it("opens an order to the roles its refund actions allow (TICK-577)", () => {
+    const page = readFileSync(join(ROOT, "events/[eventId]/orders/[orderId]/page.tsx"), "utf8")
+    const layout = readFileSync(join(ROOT, "events/[eventId]/orders/layout.tsx"), "utf8")
+    const actions = readFileSync(join(ROOT, "events/[eventId]/orders/actions.ts"), "utf8")
+    const reconciliation = readFileSync(join(ROOT, "events/[eventId]/orders/[orderId]/refund-reconciliation-actions.ts"), "utf8")
+    expect(page).toContain("requireOrderSupport(orgId, eventId)")
+    expect(page).not.toContain("requireEventManager(")
+    expect(layout).toContain('requireOrgCapability(orgId, "orderSupport")')
+    for (const source of [page, actions, reconciliation]) {
+      expect(source).toContain('from "@/lib/organizer/order-support-roles"')
+      expect(source).not.toMatch(/new Set\(\[\s*"admin"/)
+    }
+    // The order list stays with managers.
+    const list = readFileSync(join(ROOT, "events/[eventId]/orders/page.tsx"), "utf8")
+    expect(list).toContain("requireEventManager(orgId, eventId)")
   })
 })
