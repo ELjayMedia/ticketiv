@@ -98,9 +98,11 @@ export default async function OrderDetailPage({
     .eq("ticket_types.event_id", eventId)
     .order("created_at", { ascending: true })
   const items = (itemRows ?? []) as any[]
+  // An order from another event must not open, or show its payment, under this one.
+  if (items.length === 0) return redirect("/403")
 
-  // Payments are readable by the buyer only (RLS). The caller and the order's
-  // org were checked above, so read them, without the provider payload, here.
+  // Payments are readable by the buyer only (RLS). The caller, the order's org
+  // and its event were checked above, so read them, without the provider payload, here.
   const { data: paymentRows } = await admin
     .from("payments")
     .select("id, provider, status, amount_cents, currency, ext_payment_id, created_at")

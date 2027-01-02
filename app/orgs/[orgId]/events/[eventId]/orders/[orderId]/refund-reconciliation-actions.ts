@@ -54,13 +54,15 @@ async function requireRefundAccess(
 
   // The finance role can't read orders with its own session (RLS: owners and
   // admins), nor can anyone here read payments and refunds. The role and
-  // event were checked above; the order must belong to this organisation.
+  // event were checked above; the order must belong to this organisation
+  // and have a ticket for this event.
   const admin = createAdminClient()
   const { data: order } = await admin
     .from("orders")
-    .select("id")
+    .select("id, order_items!inner(ticket_types!inner(event_id))")
     .eq("id", orderId)
     .eq("org_id", orgId)
+    .eq("order_items.ticket_types.event_id", eventId)
     .maybeSingle()
   if (!order) throw new Error("Order not found")
 
