@@ -1,4 +1,3 @@
-import { licensedCapacityMessage } from "@/lib/events/licensed-capacity"
 import { NextResponse, type NextRequest } from "next/server"
 
 import { isEventManager } from "@/lib/events/manage-access"
@@ -15,6 +14,7 @@ import {
 } from "@/lib/tickets/purchase-limits"
 import { parsePaymentProviderList } from "@/lib/payments/availability-core"
 import { ticketPaymentMethodsError } from "@/lib/payments/ticket-payment-methods"
+import { ticketTypeSaveError } from "@/lib/tickets/ticket-type-save"
 
 type RouteContext = { params: Promise<{ eventId: string }> }
 
@@ -104,12 +104,16 @@ export async function POST(request: NextRequest, context: RouteContext) {
   const methodsError = await ticketPaymentMethodsError(admin, eventId, paymentProviders, input.currency)
   if (methodsError) return NextResponse.json({ error: methodsError }, { status: 400 })
 
-  const { data: ticket, error } = await admin
-    .from("ticket_types")
-    .insert({
-      event_id: eventId,
+  // One transaction: the ticket type, its online channel and the audit row
+  // (TICK-575). If the channel can't be saved, no ticket type is created.
+  const priceCents = Math.round(input.price * 100)
+  const db = admin as unknown as { rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { code?: string; message?: string; details?: string; hint?: string } | null }> }
+  const { data: ticket, error } = await db.rpc("fn_save_ticket_type", {
+    p_event_id: eventId,
+    p_ticket_type_id: null,
+    p_fields: {
       name: input.name,
-      price_cents: Math.round(input.price * 100),
+      price_cents: priceCents,
       currency: input.currency,
       quota: input.quota,
       per_user_limit: input.perUserLimit,
@@ -118,30 +122,14 @@ export async function POST(request: NextRequest, context: RouteContext) {
       payment_providers: paymentProviders,
       sales_paused_at: input.salesStatus === "paused" ? new Date().toISOString() : null,
       sales_pause_reason: input.salesStatus === "paused" ? "Paused from ticket builder" : null,
-    })
-    .select("id, name, price_cents, currency, quota, per_user_limit, sales_status, is_reserved_seating, payment_providers, created_at")
-    .single()
-
-  if (error) return NextResponse.json({ error: licensedCapacityMessage(error) ?? error.message }, { status: licensedCapacityMessage(error) ? 409 : 400 })
-
-  await admin.from("ticket_type_channels").upsert({
-    ticket_type_id: ticket.id,
-    channel: "online",
-    quota: input.onlineQuota,
-    per_order_limit: input.onlinePerOrderLimit,
-  })
-
-  await admin.from("audit_log").insert({
-    org_id: event.org_id,
-    actor_id: userId,
-    table_name: "ticket_types",
-    record_id: ticket.id,
-    action: "insert",
-    changes: {
+    },
+    p_channel: { quota: input.onlineQuota, per_order_limit: input.onlinePerOrderLimit },
+    p_actor_id: userId,
+    p_audit: {
       event_id: eventId,
       name: input.name,
       quota: input.quota,
-      price_cents: ticket.price_cents,
+      price_cents: priceCents,
       currency: input.currency,
       per_user_limit: input.perUserLimit,
       sales_status: input.salesStatus,
@@ -151,6 +139,12 @@ export async function POST(request: NextRequest, context: RouteContext) {
       payment_providers: paymentProviders,
     },
   })
+
+  if (error) {
+    const { status, message } = ticketTypeSaveError(error)
+    if (status >= 500) console.error("[tickets] fn_save_ticket_type failed", error)
+    return NextResponse.json({ error: message }, { status })
+  }
 
   return NextResponse.json({ ticket }, { status: 201 })
 }
