@@ -35,6 +35,11 @@ export type ScannerClientResult = {
   ticketTypeName?: string | null;
   checkedInAt?: string | null;
   idempotent?: boolean;
+  /**
+   * The result came from this device's offline manifest, not the server.
+   * An admission is provisional until the queued scan syncs (TICK-582).
+   */
+  provisional?: boolean;
 };
 
 export type TapBandCooldownState = {
@@ -496,6 +501,7 @@ export function evaluateScannerOfflineManifest(
       inputMode: "qr",
       message: "Valid locally — queued to sync",
       orderItemId: item.order_item_id,
+      provisional: true,
     },
     offlineScan,
   };

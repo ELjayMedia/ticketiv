@@ -85,6 +85,12 @@ type RpcResult = {
 
 function outcomeToStatus(outcome: string): ValidateQrCodeResult["status"] {
   switch (outcome) {
+    // An idempotent replay (same attempt id) returns the outcome stored on
+    // the original scans row, which uses the older vocabulary. Without these
+    // a replayed admission read as "error" and stayed queued on the device.
+    case "valid":        return "validated"
+    case "already_used": return "duplicate"
+    case "invalid":      return "not_found"
     case "validated":   return "validated"
     case "duplicate":   return "duplicate"
     case "not_found":   return "not_found"
@@ -296,6 +302,20 @@ export async function validateTapBandCredential(input: ValidateTapBandCredential
   return tapBandLifecycleResultToScanResult(result)
 }
 
+/**
+ * Deterministic attempt ID for one device scan, so a retried sync of the same
+ * scan is idempotent. The validate route uses the same ID for an online scan
+ * that carries deviceId and scannedAt (TICK-582): if the online answer is
+ * lost and the device falls back to its offline queue, the later sync of that
+ * scan replays the original result instead of reading as a duplicate.
+ */
+export function scannerAttemptId(payload: Pick<OfflineScanPayload, "deviceId" | "eventId" | "code" | "scannedAt">) {
+  return createHash("sha256")
+    .update(`${payload.deviceId ?? ""}:${payload.eventId}:${payload.code}:${payload.scannedAt}`)
+    .digest("hex")
+    .slice(0, 40)
+}
+
 export async function syncOfflineScans(scans: OfflineScanPayload[], userId: string | null) {
   if (!scans || scans.length === 0) return { inserted: 0, results: [] }
 
@@ -303,11 +323,7 @@ export async function syncOfflineScans(scans: OfflineScanPayload[], userId: stri
   let inserted = 0
 
   for (const payload of scans) {
-    // Deterministic attempt ID so retried syncs of the same scan are idempotent.
-    const attemptId = createHash("sha256")
-      .update(`${payload.deviceId ?? ""}:${payload.eventId}:${payload.code}:${payload.scannedAt}`)
-      .digest("hex")
-      .slice(0, 40)
+    const attemptId = scannerAttemptId(payload)
 
     const result = await validateQrCode({
       code:      payload.code,

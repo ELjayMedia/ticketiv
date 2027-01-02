@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { ScannerManifest, ScannerManifestItem } from "@ticketiv/shared";
 import { createAccessScannerSessionState } from "./scanner-session";
 import {
+  ACCESS_PROVISIONAL_ENTRY_MESSAGE,
   buildAccessValidateUrl,
   submitAccessQrScan,
   type AccessSyncClientConfig,
@@ -44,7 +45,7 @@ describe("Access scan coordinator", () => {
     );
   });
 
-  it("uses the local manifest first and does not fetch for hits", async () => {
+  it("validates a cached ticket with the server while online (TICK-582)", async () => {
     const state = createAccessScannerSessionState({
       eventId: "event-1",
       deviceId: "device-1",
@@ -52,7 +53,15 @@ describe("Access scan coordinator", () => {
       gate: "North",
       manifest: manifest([item()]),
     });
-    const fetch = vi.fn<AccessSyncClientConfig["fetch"]>();
+    const fetch = vi.fn<AccessSyncClientConfig["fetch"]>().mockResolvedValue(
+      jsonResponse({
+        valid: true,
+        status: "validated",
+        inputMode: "qr",
+        message: "Ticket validated",
+        orderItemId: "item-1",
+      })
+    );
 
     const result = await submitAccessQrScan(
       { baseUrl: BASE_URL, fetch },
@@ -61,18 +70,196 @@ describe("Access scan coordinator", () => {
     );
 
     expect(result).toMatchObject({
-      source: "manifest",
-      result: { valid: true, status: "offline", orderItemId: "item-1" },
+      source: "online",
+      onlineStatus: 200,
+      result: { valid: true, status: "validated", orderItemId: "item-1" },
+      offlineScan: null,
+      error: null,
+    });
+    expect(result.result.provisional).toBeUndefined();
+    expect(result.state.offlineQueue).toHaveLength(0);
+    expect(result.state.localUsedTicketCodes).toContain("TIV-1");
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets the server refuse a second device holding the same cached ticket", async () => {
+    const cached = manifest([item()]);
+    const deviceA = createAccessScannerSessionState({
+      eventId: "event-1",
+      deviceId: "device-a",
+      sessionId: "session-a",
+      manifest: cached,
+    });
+    const deviceB = createAccessScannerSessionState({
+      eventId: "event-1",
+      deviceId: "device-b",
+      sessionId: "session-b",
+      manifest: cached,
+    });
+    let admitted = false;
+    const fetch = vi.fn<AccessSyncClientConfig["fetch"]>().mockImplementation(async () => {
+      if (admitted) {
+        return jsonResponse(
+          { valid: false, status: "duplicate", inputMode: "qr", message: "Ticket was already scanned" },
+          { status: 409 }
+        );
+      }
+      admitted = true;
+      return jsonResponse({ valid: true, status: "validated", inputMode: "qr", message: "Ticket validated" });
+    });
+
+    const first = await submitAccessQrScan({ baseUrl: BASE_URL, fetch }, deviceA, {
+      ticketCode: "TIV-1",
+      scannedAt: SCANNED_AT,
+    });
+    const second = await submitAccessQrScan({ baseUrl: BASE_URL, fetch }, deviceB, {
+      ticketCode: "TIV-1",
+      scannedAt: SCANNED_AT,
+    });
+
+    expect(first.result).toMatchObject({ valid: true, status: "validated" });
+    expect(second).toMatchObject({
+      source: "online",
+      result: { valid: false, status: "duplicate" },
+      offlineScan: null,
+    });
+    expect(second.state.offlineQueue).toHaveLength(0);
+  });
+
+  it("honours a refund the server knows about even if the manifest still lists the ticket", async () => {
+    const state = createAccessScannerSessionState({
+      eventId: "event-1",
+      deviceId: "device-1",
+      sessionId: "session-1",
+      manifest: manifest([item()]),
+    });
+    const fetch = vi.fn<AccessSyncClientConfig["fetch"]>().mockResolvedValue(
+      jsonResponse(
+        { valid: false, status: "refunded", inputMode: "qr", message: "Ticket has been refunded" },
+        { status: 422 }
+      )
+    );
+
+    const result = await submitAccessQrScan(
+      { baseUrl: BASE_URL, fetch },
+      state,
+      { ticketCode: "TIV-1", scannedAt: SCANNED_AT }
+    );
+
+    expect(result).toMatchObject({ source: "online", result: { valid: false, status: "refunded" } });
+    expect(result.state.offlineQueue).toHaveLength(0);
+    expect(result.state.localUsedTicketCodes).not.toContain("TIV-1");
+  });
+
+  it("falls back to a provisional manifest entry only when the network fails", async () => {
+    const state = createAccessScannerSessionState({
+      eventId: "event-1",
+      deviceId: "device-1",
+      sessionId: "session-1",
+      gate: "North",
+      manifest: manifest([item()]),
+    });
+    const fetch = vi.fn<AccessSyncClientConfig["fetch"]>().mockRejectedValue(new Error("Network request failed"));
+
+    const result = await submitAccessQrScan(
+      { baseUrl: BASE_URL, fetch },
+      state,
+      { ticketCode: " TIV-1 ", scannedAt: SCANNED_AT }
+    );
+
+    expect(result).toMatchObject({
+      source: "offline_fallback",
+      result: {
+        valid: true,
+        status: "offline",
+        provisional: true,
+        message: ACCESS_PROVISIONAL_ENTRY_MESSAGE,
+        orderItemId: "item-1",
+      },
       offlineScan: {
         code: "TIV-1",
         eventId: "event-1",
         deviceId: "device-1",
         sessionId: "session-1",
         gate: "North",
+        scannedAt: SCANNED_AT,
       },
+      error: { code: "network_error", message: "Network request failed" },
     });
     expect(result.state.offlineQueue).toHaveLength(1);
-    expect(fetch).not.toHaveBeenCalled();
+    expect(result.state.localUsedTicketCodes).toContain("TIV-1");
+  });
+
+  it("treats a 5xx from the server or gateway as unreachable", async () => {
+    const state = createAccessScannerSessionState({
+      eventId: "event-1",
+      deviceId: "device-1",
+      sessionId: "session-1",
+      manifest: manifest([item()]),
+    });
+    const fetch = vi.fn<AccessSyncClientConfig["fetch"]>().mockResolvedValue(
+      new Response("<html>Bad gateway</html>", { status: 502 })
+    );
+
+    const result = await submitAccessQrScan(
+      { baseUrl: BASE_URL, fetch },
+      state,
+      { ticketCode: "TIV-1", scannedAt: SCANNED_AT }
+    );
+
+    expect(result).toMatchObject({
+      source: "offline_fallback",
+      result: { valid: true, status: "offline", provisional: true },
+      error: { code: "network_error", message: expect.stringContaining("502") },
+    });
+  });
+
+  it("falls back when the server does not answer in time", async () => {
+    const state = createAccessScannerSessionState({
+      eventId: "event-1",
+      deviceId: "device-1",
+      sessionId: "session-1",
+      manifest: manifest([item()]),
+    });
+    const fetch = vi.fn<AccessSyncClientConfig["fetch"]>().mockReturnValue(new Promise<Response>(() => {}));
+
+    const result = await submitAccessQrScan(
+      { baseUrl: BASE_URL, fetch },
+      state,
+      { ticketCode: "TIV-1", scannedAt: SCANNED_AT, onlineTimeoutMs: 10 }
+    );
+
+    expect(result).toMatchObject({
+      source: "offline_fallback",
+      result: { valid: true, provisional: true },
+      error: { code: "network_error" },
+    });
+    expect(fetch).toHaveBeenCalledWith(
+      "https://ticketiv.app/api/scanner/validate",
+      expect.objectContaining({ signal: expect.anything() })
+    );
+  });
+
+  it("marks an offline manifest refusal as provisional too", async () => {
+    const state = createAccessScannerSessionState({
+      eventId: "event-1",
+      deviceId: "device-1",
+      manifest: manifest([item({ status: "revoked" })]),
+    });
+    const fetch = vi.fn<AccessSyncClientConfig["fetch"]>().mockRejectedValue(new Error("offline"));
+
+    const result = await submitAccessQrScan(
+      { baseUrl: BASE_URL, fetch },
+      state,
+      { ticketCode: "TIV-1", scannedAt: SCANNED_AT }
+    );
+
+    expect(result).toMatchObject({
+      source: "offline_fallback",
+      result: { valid: false, status: "revoked", provisional: true },
+      offlineScan: null,
+    });
+    expect(result.state.offlineQueue).toHaveLength(0);
   });
 
   it("falls back to live validation for manifest misses", async () => {
@@ -224,6 +411,7 @@ describe("Access scan coordinator", () => {
     const state = createAccessScannerSessionState({
       eventId: "event-1",
       deviceId: "device-1",
+      manifest: manifest([item({ ticket_code: "TIV-100", order_item_id: "item-100" })]),
     });
     const fetch = vi.fn<AccessSyncClientConfig["fetch"]>().mockRejectedValue(new Error("offline"));
 
