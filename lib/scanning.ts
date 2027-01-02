@@ -4,11 +4,19 @@ import { createHash } from "crypto"
 import type {
   ScannerInputMode,
   ScannerManifestItem as SharedScannerManifestItem,
+  ScannerManifestRemoval,
   ScannerValidationStatus as SharedScannerValidationStatus,
 } from "@ticketiv/shared"
 import { verifyDeviceScannerAccess } from "@/lib/scanner/device-session-auth"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { createServerSupabaseClient } from "@/lib/supabase-server"
+import {
+  SCANNER_MANIFEST_SELECT,
+  buildScannerManifestDelta,
+  scannerManifestDeltaLowerBound,
+  scannerManifestItemFromRow,
+  type ScannerManifestRow,
+} from "@/lib/scanner/manifest-rows"
 import {
   createTapBandLifecycleService,
   type TapBandLifecycleResult,
@@ -77,6 +85,12 @@ type RpcResult = {
 
 function outcomeToStatus(outcome: string): ValidateQrCodeResult["status"] {
   switch (outcome) {
+    // An idempotent replay (same attempt id) returns the outcome stored on
+    // the original scans row, which uses the older vocabulary. Without these
+    // a replayed admission read as "error" and stayed queued on the device.
+    case "valid":        return "validated"
+    case "already_used": return "duplicate"
+    case "invalid":      return "not_found"
     case "validated":   return "validated"
     case "duplicate":   return "duplicate"
     case "not_found":   return "not_found"
@@ -288,6 +302,20 @@ export async function validateTapBandCredential(input: ValidateTapBandCredential
   return tapBandLifecycleResultToScanResult(result)
 }
 
+/**
+ * Deterministic attempt ID for one device scan, so a retried sync of the same
+ * scan is idempotent. The validate route uses the same ID for an online scan
+ * that carries deviceId and scannedAt (TICK-582): if the online answer is
+ * lost and the device falls back to its offline queue, the later sync of that
+ * scan replays the original result instead of reading as a duplicate.
+ */
+export function scannerAttemptId(payload: Pick<OfflineScanPayload, "deviceId" | "eventId" | "code" | "scannedAt">) {
+  return createHash("sha256")
+    .update(`${payload.deviceId ?? ""}:${payload.eventId}:${payload.code}:${payload.scannedAt}`)
+    .digest("hex")
+    .slice(0, 40)
+}
+
 export async function syncOfflineScans(scans: OfflineScanPayload[], userId: string | null) {
   if (!scans || scans.length === 0) return { inserted: 0, results: [] }
 
@@ -295,11 +323,7 @@ export async function syncOfflineScans(scans: OfflineScanPayload[], userId: stri
   let inserted = 0
 
   for (const payload of scans) {
-    // Deterministic attempt ID so retried syncs of the same scan are idempotent.
-    const attemptId = createHash("sha256")
-      .update(`${payload.deviceId ?? ""}:${payload.eventId}:${payload.code}:${payload.scannedAt}`)
-      .digest("hex")
-      .slice(0, 40)
+    const attemptId = scannerAttemptId(payload)
 
     const result = await validateQrCode({
       code:      payload.code,
@@ -438,7 +462,51 @@ export async function closeDeviceSession(sessionId: string, userId?: string) {
 
 export type ScannerManifestItem = SharedScannerManifestItem
 
-export async function loadScannerManifest(eventId: string, userId: string, since?: string): Promise<ScannerManifestItem[]> {
+export type ScannerManifestLoadResult = {
+  items: ScannerManifestItem[]
+  /** Delta refreshes only (TICK-581): tickets the device must drop. */
+  removed?: ScannerManifestRemoval[]
+}
+
+type ScannerManifestClient = { from: (table: "order_items") => any }
+
+async function queryScannerManifest(
+  client: ScannerManifestClient,
+  eventId: string,
+  since?: string,
+): Promise<ScannerManifestLoadResult> {
+  if (!since) {
+    const { data, error } = await client
+      .from("order_items")
+      .select(SCANNER_MANIFEST_SELECT)
+      .eq("ticket_types.event_id", eventId)
+      // Day-specific QR tickets require an online check of the session window.
+      .is("ticket_types.admission_date_id", null)
+      .eq("orders.status", "paid")
+      .not("status", "in", "(revoked,refunded)")
+
+    if (error) throw new Error("Unable to load scanner manifest")
+    return { items: ((data ?? []) as ScannerManifestRow[]).map(scannerManifestItemFromRow) }
+  }
+
+  // A delta must also report rows that stopped being admissible (refunded,
+  // revoked, unpaid, now day-specific) so devices drop them. Load every row
+  // of the event changed since the last refresh and classify each one,
+  // instead of filtering the ineligible ones out before the since filter.
+  const lowerBound = scannerManifestDeltaLowerBound(since)
+  if (!lowerBound) throw new Error("since must be an ISO timestamp")
+
+  const { data, error } = await client
+    .from("order_items")
+    .select(SCANNER_MANIFEST_SELECT)
+    .eq("ticket_types.event_id", eventId)
+    .gte("updated_at", lowerBound)
+
+  if (error) throw new Error("Unable to load scanner manifest")
+  return buildScannerManifestDelta((data ?? []) as ScannerManifestRow[])
+}
+
+export async function loadScannerManifest(eventId: string, userId: string, since?: string): Promise<ScannerManifestLoadResult> {
   const supabase = createServerSupabaseClient()
   if (!supabase) throw new Error("Supabase is not configured")
   if (!isUuid(eventId)) throw new Error("A valid eventId is required")
@@ -447,30 +515,7 @@ export async function loadScannerManifest(eventId: string, userId: string, since
   const authorized = await ensureScannerAuthorized(supabase, userId, eventId)
   if (!authorized) throw new Error("You are not authorized to scan tickets for this event")
 
-  let query = supabase
-    .from("order_items")
-    .select("id, ticket_code, ticket_type_id, status, checked_in_at, ticket_types!inner(event_id, admission_date_id), orders!inner(status)")
-    .eq("ticket_types.event_id", eventId)
-    // Day-specific QR tickets require an online check of the session window.
-    .is("ticket_types.admission_date_id", null)
-    .eq("orders.status", "paid")
-    .not("status", "in", "(revoked,refunded)")
-
-  if (since) {
-    query = query.gte("updated_at", since)
-  }
-
-  const { data, error } = await query
-
-  if (error) throw new Error("Unable to load scanner manifest")
-
-  return (data ?? []).map((row: any) => ({
-    ticket_code:      row.ticket_code,
-    order_item_id:    row.id,
-    ticket_type_id:   row.ticket_type_id,
-    status:           row.status,
-    already_checked_in: Boolean(row.checked_in_at) || row.status === "checked_in",
-  }))
+  return queryScannerManifest(supabase as unknown as ScannerManifestClient, eventId, since)
 }
 
 export async function loadScannerManifestForDevice(
@@ -478,34 +523,11 @@ export async function loadScannerManifestForDevice(
   deviceId: string,
   sessionId: string,
   since?: string,
-): Promise<ScannerManifestItem[]> {
+): Promise<ScannerManifestLoadResult> {
   await verifyDeviceScannerAccess({ eventId, deviceId, sessionId })
 
   const admin = createAdminClient()
   if (!isUuid(eventId)) throw new Error("A valid eventId is required")
 
-  let query = admin
-    .from("order_items")
-    .select("id, ticket_code, ticket_type_id, status, checked_in_at, ticket_types!inner(event_id, admission_date_id), orders!inner(status)")
-    .eq("ticket_types.event_id", eventId)
-    // Day-specific QR tickets require an online check of the session window.
-    .is("ticket_types.admission_date_id", null)
-    .eq("orders.status", "paid")
-    .not("status", "in", "(revoked,refunded)")
-
-  if (since) {
-    query = query.gte("updated_at", since)
-  }
-
-  const { data, error } = await query
-
-  if (error) throw new Error("Unable to load scanner manifest")
-
-  return (data ?? []).map((row: any) => ({
-    ticket_code:      row.ticket_code,
-    order_item_id:    row.id,
-    ticket_type_id:   row.ticket_type_id,
-    status:           row.status,
-    already_checked_in: Boolean(row.checked_in_at) || row.status === "checked_in",
-  }))
+  return queryScannerManifest(admin as unknown as ScannerManifestClient, eventId, since)
 }

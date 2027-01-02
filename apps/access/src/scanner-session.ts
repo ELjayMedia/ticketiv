@@ -157,6 +157,76 @@ export function markAccessOfflineQueueSynced(
   };
 }
 
+/**
+ * Identity of one queued scan. The server derives the scan's idempotent
+ * attempt id from the same fields, so two entries with the same key are the
+ * same gate admission.
+ */
+export function accessOfflineScanKey(scan: ScannerOfflineScanPayload): string {
+  return [scan.eventId, scan.deviceId ?? "", scan.code.trim(), scan.scannedAt].join("|");
+}
+
+/**
+ * TICK-583: apply the outcome of an asynchronous scanner operation (a QR scan
+ * or a manifest/queue sync) to the latest state instead of writing back the
+ * snapshot it started from.
+ *
+ * - `base` is the state the operation read before awaiting;
+ * - `next` is the state the operation returned;
+ * - `latest` is the state now, which other operations may have changed.
+ *
+ * Only what the operation itself changed is replayed: queue entries it added
+ * or removed (by scan identity), codes it marked as used, and the manifest if
+ * it replaced it. A scan that lands during a sync is kept, and a scan the sync
+ * acknowledged is not resurrected, whichever finishes first.
+ */
+export function reconcileAccessScannerState(
+  base: AccessScannerSessionState,
+  latest: AccessScannerSessionState | null,
+  next: AccessScannerSessionState
+): AccessScannerSessionState | null {
+  // The session ended, or another session replaced it, while the operation
+  // was in flight: its result belongs to nobody now.
+  if (!latest || !isSameScannerSession(base, latest)) return latest;
+  if (next === base) return latest;
+
+  const baseKeys = new Set(base.offlineQueue.map(accessOfflineScanKey));
+  const nextKeys = new Set(next.offlineQueue.map(accessOfflineScanKey));
+  const removedKeys = new Set(Array.from(baseKeys).filter((key) => !nextKeys.has(key)));
+
+  const offlineQueue = latest.offlineQueue.filter(
+    (scan) => !removedKeys.has(accessOfflineScanKey(scan))
+  );
+  const queuedKeys = new Set(offlineQueue.map(accessOfflineScanKey));
+  for (const scan of next.offlineQueue) {
+    const key = accessOfflineScanKey(scan);
+    if (baseKeys.has(key) || queuedKeys.has(key)) continue;
+    offlineQueue.push(scan);
+    queuedKeys.add(key);
+  }
+
+  return {
+    ...latest,
+    manifest: next.manifest !== base.manifest ? next.manifest : latest.manifest,
+    localUsedTicketCodes: uniqueStrings([
+      ...latest.localUsedTicketCodes,
+      ...next.localUsedTicketCodes,
+    ]),
+    offlineQueue,
+  };
+}
+
+function isSameScannerSession(
+  left: AccessScannerSessionState,
+  right: AccessScannerSessionState
+): boolean {
+  return (
+    left.eventId === right.eventId &&
+    left.deviceId === right.deviceId &&
+    left.sessionId === right.sessionId
+  );
+}
+
 function normalizeNullable(value: string | null | undefined): string | null {
   const trimmed = value?.trim();
   return trimmed ? trimmed : null;

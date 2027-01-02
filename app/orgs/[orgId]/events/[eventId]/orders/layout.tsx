@@ -24,6 +24,6 @@ export default async function EventOrdersLayout({
 
   if (!user) redirect(`/login?next=${encodeURIComponent(returnPath)}`)
 
-  await requireOrgCapability(orgId, "manage")
+  await requireOrgCapability(orgId, "orderSupport")
   return children
 }

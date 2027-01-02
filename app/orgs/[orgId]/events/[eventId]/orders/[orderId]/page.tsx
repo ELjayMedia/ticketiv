@@ -10,7 +10,12 @@ import { createServerSupabaseClient } from "@/lib/supabase-server"
 import { ManualRefundCompletionButton } from "./manual-refund-completion-button"
 import { OrderSupportActions } from "./order-support-actions"
 import { RefundApprovalButton } from "./refund-approval-button"
-import { requireEventManager } from "@/lib/organizer/access"
+import { requireOrderSupport } from "@/lib/organizer/access"
+import {
+  MANUAL_REFUND_COMPLETION_ROLES,
+  ORDER_SUPPORT_ROLES,
+  TICKET_REVOKE_ROLES,
+} from "@/lib/organizer/order-support-roles"
 
 export const dynamic = "force-dynamic"
 
@@ -34,7 +39,8 @@ export default async function OrderDetailPage({
   params: Promise<{ orgId: string; eventId: string; orderId: string }>
 }) {
   const { orgId, eventId, orderId } = await params
-  await requireEventManager(orgId, eventId)
+  // Managers, and the finance role the refund actions allow (TICK-577).
+  await requireOrderSupport(orgId, eventId)
   const returnTo = `/orgs/${orgId}/events/${eventId}/orders/${orderId}`
   const supabase = createServerSupabaseClient()
   if (!supabase) return redirect(`/login?next=${encodeURIComponent(returnTo)}`)
@@ -60,25 +66,18 @@ export default async function OrderDetailPage({
     .maybeSingle()
   if (!member) return redirect("/403")
 
-  const supportRoles = new Set([
-    "admin",
-    "organizer",
-    "organizer_owner",
-    "organizer_admin",
-    "finance",
-    "finance_manager",
-  ])
-  const manualCompletionRoles = new Set([
-    "admin",
-    "organizer_owner",
-    "organizer_admin",
-    "finance",
-    "finance_manager",
-  ])
-  const canSupport = supportRoles.has(String(member.role))
-  const canCompleteManualRefund = manualCompletionRoles.has(String(member.role))
+  // Same role lists as the actions this page calls.
+  const role = String(member.role)
+  const canSupport = ORDER_SUPPORT_ROLES.has(role)
+  const canRevokeTickets = TICKET_REVOKE_ROLES.has(role)
+  const canCompleteManualRefund = MANUAL_REFUND_COMPLETION_ROLES.has(role)
 
-  const { data: order } = await supabase
+  // The finance role can't read orders, tickets, adjustments or transfers
+  // with its own session (RLS: owners and admins). The role, the event and
+  // the order's organisation are checked here, so read them on the server,
+  // as the payments below already are.
+  const admin = createAdminClient()
+  const { data: order } = await admin
     .from("orders")
     .select(
       "id, status, total_cents, currency, email, buyer_email, buyer_phone, buyer_id, channel, created_at, item_count, subtotal_cents, platform_fee_cents, processor_fee_cents, organizer_net_cents, org_id",
@@ -88,7 +87,7 @@ export default async function OrderDetailPage({
     .maybeSingle()
   if (!order) return redirect("/403")
 
-  const { data: itemRows } = await supabase
+  const { data: itemRows } = await admin
     .from("order_items")
     .select(`
       id, ticket_code, status, holder_name, holder_email, holder_phone,
@@ -102,7 +101,6 @@ export default async function OrderDetailPage({
 
   // Payments are readable by the buyer only (RLS). The caller and the order's
   // org were checked above, so read them, without the provider payload, here.
-  const admin = createAdminClient()
   const { data: paymentRows } = await admin
     .from("payments")
     .select("id, provider, status, amount_cents, currency, ext_payment_id, created_at")
@@ -123,7 +121,7 @@ export default async function OrderDetailPage({
     : { data: [] as any[] }
   const refunds = refundResult.data ?? []
 
-  const { data: adjustmentRows } = await supabase
+  const { data: adjustmentRows } = await admin
     .from("order_adjustments")
     .select("id, type, label, amount_cents, created_at")
     .eq("order_id", orderId)
@@ -132,7 +130,7 @@ export default async function OrderDetailPage({
 
   const itemIds = items.map((item) => item.id)
   const transferResult = itemIds.length
-    ? await supabase
+    ? await admin
         .from("transfers")
         .select("id, order_item_id, from_user_id, to_user_id, status, created_at")
         .in("order_item_id", itemIds)
@@ -258,6 +256,7 @@ export default async function OrderDetailPage({
                         orderId={orderId}
                         orderItemId={item.id}
                         itemStatus={item.status}
+                        canRevokeTickets={canRevokeTickets}
                         itemPriceCents={item.ticket_types?.price_cents ?? 0}
                         currency={item.ticket_types?.currency ?? order.currency ?? "SZL"}
                       />

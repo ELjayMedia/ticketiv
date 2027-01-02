@@ -51,12 +51,14 @@ import {
   endAccessScannerSession,
   failAccessPairingClaim,
   persistAccessNativeAppShell,
+  reconcileAccessScannerState,
   startAccessPairingClaim,
   submitAccessQrScan,
   syncAccessScannerSession,
   updateAccessPairingCode,
   updateAccessPairingDeviceLabel,
   type AccessAppShellState,
+  type AccessScannerSessionState,
 } from "./src";
 import { getAccessAndroidSecureStorage } from "./src/android-secure-storage";
 
@@ -788,10 +790,12 @@ function ScannerScreen({
   >("checking");
   const [scanMessage, setScanMessage] = useState<string | null>(null);
   const [lastScanValid, setLastScanValid] = useState<boolean | null>(null);
+  const [lastScanProvisional, setLastScanProvisional] = useState(false);
   const scanner = shell.scanner;
   const setup = shell.pairing.claimedSetup;
   const scannerRef = useRef(scanner);
   const scanInFlightRef = useRef(false);
+  const syncInFlightRef = useRef(false);
   const lastCodeRef = useRef<{ value: string; readAt: number } | null>(null);
 
   useEffect(() => {
@@ -830,6 +834,23 @@ function ScannerScreen({
     void requestCameraPermission();
   }, [requestCameraPermission]);
 
+  const applyScannerOperation = useCallback(
+    (base: AccessScannerSessionState, next: AccessScannerSessionState) => {
+      const merged = reconcileAccessScannerState(base, scannerRef.current, next);
+      scannerRef.current = merged;
+      onShellChange((current) => {
+        if (!current.scanner) return current;
+        return {
+          ...current,
+          activeRoute: "scanner",
+          scanner: reconcileAccessScannerState(base, current.scanner, next),
+        };
+      });
+      return merged;
+    },
+    [onShellChange]
+  );
+
   const handleQrCode = useCallback(
     async (event: { nativeEvent: { codeStringValue: string } }) => {
       const value = event.nativeEvent.codeStringValue?.trim();
@@ -848,6 +869,7 @@ function ScannerScreen({
       lastCodeRef.current = { value, readAt };
       setScanMessage("Checking ticket...");
       setLastScanValid(null);
+      setLastScanProvisional(false);
 
       try {
         const result = await submitAccessQrScan(
@@ -859,16 +881,15 @@ function ScannerScreen({
           }
         );
 
-        scannerRef.current = result.state;
-        onShellChange((current) => ({
-          ...current,
-          activeRoute: "scanner",
-          scanner: result.state,
-        }));
+        // A sync may have finished while this scan awaited the server. Apply
+        // only what the scan changed to the latest state (TICK-583).
+        applyScannerOperation(activeScanner, result.state);
         setLastScanValid(result.result.valid);
+        setLastScanProvisional(Boolean(result.result.provisional));
         setScanMessage(result.result.message);
       } catch (error) {
         setLastScanValid(false);
+        setLastScanProvisional(false);
         setScanMessage(
           error instanceof Error ? error.message : "Unable to validate this QR code."
         );
@@ -876,25 +897,32 @@ function ScannerScreen({
         scanInFlightRef.current = false;
       }
     },
-    [onShellChange]
+    [applyScannerOperation]
   );
 
   async function syncNow() {
     const activeScanner = scannerRef.current;
-    if (!activeScanner || syncStatus === "syncing") return;
+    if (!activeScanner || syncInFlightRef.current) return;
+    syncInFlightRef.current = true;
     setSyncStatus("syncing");
     setSyncMessage("Refreshing event access...");
 
-    const result = await syncAccessScannerSession(
-      { baseUrl: API_BASE_URL, fetch },
-      activeScanner
-    );
-    scannerRef.current = result.state;
-    onShellChange((current) => ({
-      ...current,
-      activeRoute: "scanner",
-      scanner: result.state,
-    }));
+    let result: Awaited<ReturnType<typeof syncAccessScannerSession>>;
+    try {
+      result = await syncAccessScannerSession(
+        { baseUrl: API_BASE_URL, fetch },
+        activeScanner
+      );
+    } catch (error) {
+      setSyncStatus("error");
+      setSyncMessage(error instanceof Error ? error.message : "Unable to sync scanner data.");
+      return;
+    } finally {
+      syncInFlightRef.current = false;
+    }
+    // Scans may have been queued while the sync ran. Apply only what the sync
+    // changed so they are kept, and acknowledged scans stay gone (TICK-583).
+    const merged = applyScannerOperation(activeScanner, result.state);
 
     const error = !result.manifest.ok
       ? result.manifest.error
@@ -917,7 +945,7 @@ function ScannerScreen({
     }
     setSyncStatus("ready");
     setSyncMessage(
-      `Manifest ready. ${result.state.manifest?.items.length ?? 0} tickets available offline.`
+      `Manifest ready. ${merged?.manifest?.items.length ?? 0} tickets available offline.`
     );
   }
 
@@ -978,12 +1006,20 @@ function ScannerScreen({
           accessibilityLiveRegion="assertive"
           style={[
             styles.scanResultBand,
-            lastScanValid === true && styles.scanResultSuccess,
+            lastScanValid === true && (lastScanProvisional ? styles.scanResultProvisional : styles.scanResultSuccess),
             lastScanValid === false && styles.scanResultError,
           ]}
         >
           <Text style={styles.scanResultTitle}>
-            {lastScanValid === null ? "Reading ticket" : lastScanValid ? "Entry approved" : "Entry declined"}
+            {lastScanValid === null
+              ? "Reading ticket"
+              : lastScanValid
+                ? lastScanProvisional
+                  ? "Offline entry (provisional)"
+                  : "Entry approved"
+                : lastScanProvisional
+                  ? "Entry declined (offline check)"
+                  : "Entry declined"}
           </Text>
           <Text style={styles.syncText}>{scanMessage}</Text>
         </View>
@@ -1473,6 +1509,10 @@ const styles = StyleSheet.create({
   scanResultError: {
     borderLeftColor: colors.danger,
     backgroundColor: colors.dangerSoft,
+  },
+  scanResultProvisional: {
+    borderLeftColor: colors.warning,
+    backgroundColor: colors.warningSoft,
   },
   scanResultTitle: {
     color: colors.ink,

@@ -133,7 +133,11 @@ describe("Access scanner screen controller", () => {
       return stopNativeScanner;
     });
     const controller = createAccessScannerScreenController({
-      config: { baseUrl: BASE_URL, fetch: vi.fn<AccessSyncClientConfig["fetch"]>() },
+      config: {
+        baseUrl: BASE_URL,
+        // Network down: the scan falls back to the offline manifest.
+        fetch: vi.fn<AccessSyncClientConfig["fetch"]>().mockRejectedValue(new Error("Network request failed")),
+      },
       state: createAccessAppShellState({ scanner: scannerState() }),
       camera: cameraAdapter({ startScanning }),
       storage,
@@ -159,7 +163,7 @@ describe("Access scanner screen controller", () => {
         status: "scanning",
         offlineQueueCount: 1,
         lastResult: {
-          source: "manifest",
+          source: "offline_fallback",
           valid: true,
           status: "offline",
           queuedOffline: true,
@@ -172,7 +176,7 @@ describe("Access scanner screen controller", () => {
       scanner: expect.objectContaining({ offlineQueue: expect.any(Array) }),
     }));
     expect(onScanResult).toHaveBeenCalledWith(
-      expect.objectContaining({ source: "manifest" }),
+      expect.objectContaining({ source: "offline_fallback" }),
       expect.objectContaining({ offlineQueueCount: 1 })
     );
     expect(storage.values.size).toBe(1);

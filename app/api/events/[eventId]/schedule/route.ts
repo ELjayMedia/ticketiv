@@ -1,8 +1,8 @@
 import { eventTimeZone, parseEventLocalDateTime } from "@ticketiv/shared"
-import { duplicateGuardMessage } from "@/lib/events/duplicates-core"
 import { NextResponse, type NextRequest } from "next/server"
 
 import { isEventManager } from "@/lib/events/manage-access"
+import { scheduleSaveError } from "@/lib/events/schedule-save"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { getAuthUser } from "@/lib/auth/session"
 
@@ -84,35 +84,24 @@ export async function PUT(request: NextRequest, context: RouteContext) {
     return NextResponse.json({ error: error?.message || "Invalid schedule" }, { status: 400 })
   }
 
-  const canonicalStart = rows[0].starts_at
-  const canonicalEnd = rows.reduce((latest, row) => (new Date(row.ends_at).getTime() > new Date(latest).getTime() ? row.ends_at : latest), rows[0].ends_at)
-
-  const { data: updatedEvent, error: updateError } = await admin
-    .from("events")
-    .update({ starts_at: canonicalStart, ends_at: canonicalEnd, tz })
-    .eq("id", eventId)
-    .select("id, org_id, starts_at, ends_at, tz")
-    .maybeSingle()
-
-  if (updateError) return NextResponse.json({ error: duplicateGuardMessage(updateError) ?? updateError.message }, { status: duplicateGuardMessage(updateError) ? 409 : 400 })
-
-  await admin.from("event_dates").delete().eq("event_id", eventId)
-  const { data: savedDates, error: dateError } = await admin
-    .from("event_dates")
-    .insert(rows.map((row) => ({ event_id: eventId, starts_at: row.starts_at, ends_at: row.ends_at })))
-    .select("id, starts_at, ends_at")
-    .order("starts_at", { ascending: true })
-
-  if (dateError) return NextResponse.json({ error: dateError.message }, { status: 400 })
-
-  await admin.from("audit_log").insert({
-    org_id: event.org_id,
-    actor_id: userId,
-    table_name: "events",
-    record_id: eventId,
-    action: "update",
-    changes: { starts_at: canonicalStart, ends_at: canonicalEnd, tz, event_dates_count: rows.length },
+  // One transaction: sessions, the event's start and end, and the audit row
+  // (TICK-574). Unchanged sessions keep their ids, and a session a
+  // day-specific ticket type uses can't be moved or removed.
+  const db = admin as unknown as { rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { code?: string; message?: string } | null }> }
+  const { data: saved, error: saveError } = await db.rpc("fn_replace_event_schedule", {
+    p_event_id: eventId,
+    p_actor_id: userId,
+    p_dates: rows,
+    p_tz: tz,
+    p_source: "schedule",
   })
 
-  return NextResponse.json({ event: updatedEvent, dates: savedDates ?? [] })
+  if (saveError) {
+    const { status, message } = scheduleSaveError(saveError)
+    if (status >= 500) console.error("[schedule] fn_replace_event_schedule failed", saveError)
+    return NextResponse.json({ error: message }, { status })
+  }
+
+  const result = (saved ?? {}) as { event?: unknown; dates?: unknown[] }
+  return NextResponse.json({ event: result.event ?? null, dates: result.dates ?? [] })
 }

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 
-import { validateQrCode, validateTapBandCredential, type ScannerValidationStatus } from "@/lib/scanning"
+import { scannerAttemptId, validateQrCode, validateTapBandCredential, type ScannerValidationStatus } from "@/lib/scanning"
 import { clientKey, rateLimit, tooManyRequests } from "@/lib/rate-limit"
 import { DeviceScannerAccessError, verifyDeviceScannerAccess } from "@/lib/scanner/device-session-auth"
 import { getVerifiedScannerRequestUser } from "@/lib/scanner/request-auth"
@@ -87,6 +87,18 @@ export async function POST(request: Request) {
           gate: body.gate ? String(body.gate) : null,
           offline: Boolean(body.offline),
           scannedAt: body.scannedAt ? String(body.scannedAt) : undefined,
+          // Same ID the offline sync derives for this scan, so a device that
+          // lost this response and queued the scan offline is not told later
+          // that its own admission was a duplicate.
+          attemptId:
+            body.deviceId && body.scannedAt
+              ? scannerAttemptId({
+                  deviceId: String(body.deviceId),
+                  eventId: String(body.eventId ?? ""),
+                  code: String(body.code ?? ""),
+                  scannedAt: String(body.scannedAt),
+                })
+              : null,
         })
 
     const status = statusCodeForScannerResult(result.valid, result.status)

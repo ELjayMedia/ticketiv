@@ -787,6 +787,17 @@
       "searchPathPinned": true
     },
     {
+      "name": "fn_replace_event_schedule",
+      "schema": "public",
+      "grantees": [
+        "postgres",
+        "service_role"
+      ],
+      "arguments": "p_event_id uuid, p_actor_id uuid, p_dates jsonb, p_tz text, p_source text",
+      "securityDefiner": true,
+      "searchPathPinned": true
+    },
+    {
       "name": "fn_save_ticket_type",
       "schema": "public",
       "grantees": [

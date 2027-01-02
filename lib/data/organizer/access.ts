@@ -15,12 +15,15 @@ import {
   type Permissions,
 } from "@/lib/rbac"
 
-export type OrgCapability = "payouts" | "manage" | "staff"
+export type OrgCapability = "payouts" | "manage" | "staff" | "orderSupport"
 
 const CHECK: Record<OrgCapability, (perms: Permissions, orgId: string) => boolean> = {
   payouts: canViewOrgPayouts,
   manage: canManageOrg,
   staff: canManageOrgStaff,
+  // An event's orders: managers, and finance for refunds (TICK-577). The list
+  // page itself stays manager-only (requireEventManager).
+  orderSupport: (perms, orgId) => canManageOrg(perms, orgId) || canViewOrgPayouts(perms, orgId),
 }
 
 async function loadPerms(): Promise<Permissions | null> {
